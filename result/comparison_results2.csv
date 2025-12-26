@@ -1,0 +1,5 @@
+Model Name,Architecture,Epochs,Avg Error (deg),Max Error (deg),Params,Time (s)
+3_Large_2Layers,2 Layers [256-256],150,4.993,46.5912,67587,6.44
+2_Medium_2Layers,2 Layers [128-128],150,5.6698,45.5664,17411,4.83
+4_Mixed_Progressive,3 Layers [64-128-256],92,7.9559,49.3803,42371,4.5
+1_Small_2Layers,2 Layers [64-64],150,7.9964,47.4607,4611,7.91

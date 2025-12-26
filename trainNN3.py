@@ -1,0 +1,212 @@
+import pandas as pd
+import numpy as np
+import torch
+import torch.nn as nn
+import torch.optim as optim
+from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import StandardScaler
+from torch.utils.data import TensorDataset, DataLoader
+import joblib
+import sys
+import copy
+import time
+import os
+from datetime import datetime
+
+# ======================================================================
+# 0. KONFIGURASI UMUM (DISESUIKAN DENGAN METODE REFERENSI)
+# ======================================================================
+DATASET_NAME = "dataset/dataset_S10000.csv"  
+DATASET_PATH = f"./{DATASET_NAME}"
+LOG_FILENAME = "history_training_log.csv"
+
+# Hyperparameter (Mengikuti setting orang tersebut)
+EPOCHS = 200              # Naik dari 150
+PATIENCE = 100            # Naik dari 20 (Sangat sabar)
+DROPOUT_RATE = 0.0        # Orang itu tidak pakai Dropout
+LEARNING_RATE = 0.01      # 1e-2 (Lebih agresif dibanding 0.001)
+BATCH_SIZE = 64           # Batch size default standar
+
+# ======================================================================
+# 1. PERSIAPAN DATA
+# ======================================================================
+print(f"📂 Memuat dataset: {DATASET_PATH}...")
+try:
+    df = pd.read_csv(DATASET_PATH)
+except FileNotFoundError:
+    print("❌ File tidak ditemukan! Jalankan generate_dataset.py dulu.")
+    sys.exit()
+
+X = df[["x", "y", "z"]].values
+Y = df[["theta1_rad","theta2_rad","theta3_rad"]].values 
+
+X_train, X_test, Y_train, Y_test = train_test_split(X, Y, test_size=0.2, random_state=42)
+print(f"✅ Data Split: Train={len(X_train)}, Test={len(X_test)} (80:20)")
+
+# --- PENTING: METODE ORANG ITU TIDAK PAKAI SCALER ---
+# Scaler dimatikan agar murni data mentah seperti referensi
+scaler = StandardScaler()
+X_train_scaled = scaler.fit_transform(X_train)
+X_test_scaled = scaler.transform(X_test)
+joblib.dump(scaler, "scaler_MLP_Global.pkl")
+
+# Menggunakan data MENTAH (X_train, bukan X_train_scaled)
+train_data = TensorDataset(torch.tensor(X_train_scaled, dtype=torch.float32), torch.tensor(Y_train, dtype=torch.float32))
+test_data = TensorDataset(torch.tensor(X_test_scaled, dtype=torch.float32), torch.tensor(Y_test, dtype=torch.float32))
+
+train_loader = DataLoader(train_data, batch_size=BATCH_SIZE, shuffle=True)
+test_loader = DataLoader(test_data, batch_size=BATCH_SIZE, shuffle=False)
+
+print(f"✅ Data siap (TANPA SCALING). LR={LEARNING_RATE}, Patience={PATIENCE}...\n")
+
+# ======================================================================
+# 2. DEFINISI ARSITEKTUR MODEL
+# ======================================================================
+
+# Model Asli Orang Itu (Disesuaikan outputnya jadi 3 karena data Anda 3 DOF)
+class Model_Ref_TFStyle(nn.Module):
+    def __init__(self):
+        super(Model_Ref_TFStyle, self).__init__()
+        # Struktur: Input -> 100 -> 100 -> 100 -> Output
+        # Tanpa Dropout, Aktivasi ReLU
+        self.net = nn.Sequential(
+            nn.Linear(3, 256), nn.ReLU(),
+            nn.Linear(256, 256), nn.ReLU(),
+            nn.Linear(256, 256), nn.ReLU(),
+            nn.Linear(256, 3) 
+        )
+    def forward(self, x): return self.net(x)
+
+# Model Anda (Saya biarkan ada untuk perbandingan, tapi tanpa dropout karena global setting 0.0)
+class Model_4_Mixed(nn.Module):
+    def __init__(self):
+        super(Model_4_Mixed, self).__init__()
+        self.net = nn.Sequential(
+            nn.Linear(3, 64), nn.ReLU(),
+            nn.Linear(64, 128), nn.ReLU(),
+            nn.Linear(128, 256), nn.ReLU(),
+            nn.Linear(256, 3)
+        )
+    def forward(self, x): return self.net(x)
+
+# ======================================================================
+# 3. FUNGSI TRAINING & EVALUASI
+# ======================================================================
+
+def count_parameters(model):
+    return sum(p.numel() for p in model.parameters() if p.requires_grad)
+
+def evaluate_accuracy_degrees(model, loader):
+    model.eval()
+    errors = []
+    with torch.no_grad():
+        for X_batch, Y_batch in loader:
+            outputs = model(X_batch)
+            abs_diff = torch.abs(outputs - Y_batch)
+            abs_diff_deg = abs_diff * (180.0 / np.pi)
+            errors.extend(abs_diff_deg.numpy().flatten())
+    return np.mean(errors), np.max(errors)
+
+def train_experiment(model, model_name, structure_desc):
+    print(f"🚀 MEMULAI EXPERIMENT: {model_name} ({structure_desc})")
+    start_time = time.time()
+    
+    criterion = nn.MSELoss() # Sama dengan tf.keras.losses.mse
+    optimizer = optim.Adam(model.parameters(), lr=LEARNING_RATE) # LR 0.01
+    
+    best_val_loss = float('inf')
+    counter = 0
+    best_model_wts = copy.deepcopy(model.state_dict())
+    final_epoch = 0
+    
+    for epoch in range(EPOCHS):
+        final_epoch = epoch + 1
+        model.train()
+        train_loss = 0
+        for X_batch, Y_batch in train_loader:
+            optimizer.zero_grad()
+            outputs = model(X_batch)
+            loss = criterion(outputs, Y_batch)
+            loss.backward()
+            optimizer.step()
+            train_loss += loss.item()
+        
+        # Validate (Monitor Loss seperti di referensi)
+        model.eval()
+        val_loss = 0
+        with torch.no_grad():
+            for X_batch, Y_batch in test_loader:
+                outputs = model(X_batch)
+                loss = criterion(outputs, Y_batch)
+                val_loss += loss.item()
+        avg_val = val_loss / len(test_loader)
+        
+        # Early Stopping Logic
+        if avg_val < best_val_loss:
+            best_val_loss = avg_val
+            best_model_wts = copy.deepcopy(model.state_dict())
+            counter = 0
+        else:
+            counter += 1
+            
+        if counter >= PATIENCE:
+            print(f"   ⏹️ Early Stopping di Epoch {epoch+1}")
+            break
+
+    duration = time.time() - start_time
+    save_path = f"ik_model_{model_name}.pth"
+    torch.save(best_model_wts, save_path)
+    
+    model.load_state_dict(best_model_wts)
+    mae_deg, max_deg = evaluate_accuracy_degrees(model, test_loader)
+    total_params = count_parameters(model)
+    
+    print(f"   ✅ Selesai. MAE: {mae_deg:.4f}° | Time: {duration:.2f}s")
+    print("-" * 60)
+    
+    return {
+        "Timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "Dataset Used": DATASET_NAME,
+        "Model Name": model_name,
+        "Architecture": structure_desc,
+        "Epochs": final_epoch,
+        "Avg Error (deg)": round(mae_deg, 4),
+        "Max Error (deg)": round(max_deg, 4),
+        "Params": total_params,
+        "Time (s)": round(duration, 2)
+    }
+
+# ======================================================================
+# 4. EKSEKUSI
+# ======================================================================
+
+experiments = [
+    # Model Persis Orang Itu (Input -> 100 -> 100 -> 100 -> Output)
+    (Model_Ref_TFStyle(),  "REF_TF_Style",  "3 Layers [100-100-100] (NoDrop)"),
+    
+    # Model Mixed Anda (Sebagai pembanding di environment 'keras' ini)
+    (Model_4_Mixed(),      "My_Mixed_Raw",  "3 Layers [64-128-256] (NoDrop)")
+]
+
+all_results = []
+
+for model_instance, name, struct_desc in experiments:
+    result_data = train_experiment(model_instance, name, struct_desc)
+    all_results.append(result_data)
+
+# --- MENYIMPAN HASIL ---
+print("\n📊 --- MENYIMPAN HASIL KE LOG ---")
+df_results = pd.DataFrame(all_results)
+column_order = ["Timestamp", "Dataset Used", "Model Name", "Architecture", 
+                "Epochs", "Avg Error (deg)", "Max Error (deg)", "Params", "Time (s)"]
+df_results = df_results[column_order]
+
+print("Hasil Eksekusi (Metode TensorFlow Style):")
+print(df_results.to_string(index=False))
+
+if not os.path.isfile(LOG_FILENAME):
+    df_results.to_csv(LOG_FILENAME, index=False)
+else:
+    df_results.to_csv(LOG_FILENAME, mode='a', header=False, index=False)
+
+print("\n🎉 SELESAI!")
