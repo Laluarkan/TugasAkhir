@@ -17,7 +17,7 @@ print('Program HYBRID IK (NN + Jacobian) Continuous Path Started')
 # 1. KONFIGURASI FILE & MODEL
 # =========================================
 # Pastikan nama file ini sesuai dengan yang kamu miliki
-MODEL_PATH = "ik_model_3_Large.pth" 
+MODEL_PATH = "ik_model_REF_TF_Style.pth" 
 SCALER_PATH = "scaler_MLP_Global.pkl"
 
 TARGET_FILENAME = "targets_lengkung.npy"
@@ -47,14 +47,10 @@ class IK_Model_Class(nn.Module):
         super(IK_Model_Class, self).__init__()
         self.net = nn.Sequential(
             # Layer 1
-            nn.Linear(3, 256), nn.ReLU(), nn.Dropout(0.2),
-            
-            # Layer 2
-            nn.Linear(256, 256), nn.ReLU(), nn.Dropout(0.2),
-            nn.Linear(256, 256), nn.ReLU(), nn.Dropout(0.2),
-            
-            # Layer 3 (Output) - Langsung ke output, jangan tambah layer lagi
-            nn.Linear(256, 3)
+             nn.Linear(3, 256), nn.ReLU(),
+            nn.Linear(256, 256), nn.ReLU(),
+            nn.Linear(256, 256), nn.ReLU(),
+            nn.Linear(256, 6) 
         )
     def forward(self, x): return self.net(x)
 

@@ -16,7 +16,7 @@ from datetime import datetime
 # ======================================================================
 # 0. KONFIGURASI UMUM
 # ======================================================================
-DATASET_NAME = "dataset/dataset_S10000.csv"  # Pastikan nama file sesuai
+DATASET_NAME = "dataset/dataset_F10000.csv"  # Pastikan nama file sesuai
 DATASET_PATH = f"./{DATASET_NAME}"
 LOG_FILENAME = "history_training_log.csv"
 
@@ -38,7 +38,7 @@ except FileNotFoundError:
     sys.exit()
 
 X = df[["x", "y", "z"]].values
-Y = df[["theta1_rad","theta2_rad","theta3_rad"]].values 
+Y = df[["sin_t1","cos_t1","sin_t2","cos_t2","sin_t3","cos_t3"]].values
 
 X_train, X_test, Y_train, Y_test = train_test_split(X, Y, test_size=0.2, random_state=42)
 print(f"✅ Data Split: Train={len(X_train)}, Test={len(X_test)} (80:20)")
@@ -68,7 +68,7 @@ class Model_1_Small(nn.Module):
             nn.Linear(3, 64), nn.ReLU(), nn.Dropout(DROPOUT_RATE),
             nn.Linear(64, 64), nn.ReLU(), nn.Dropout(DROPOUT_RATE),
             nn.Linear(64, 64), nn.ReLU(), nn.Dropout(DROPOUT_RATE),
-            nn.Linear(64, 3)
+            nn.Linear(64, 6)
         )
     def forward(self, x): return self.net(x)
 
@@ -79,7 +79,7 @@ class Model_2_Medium(nn.Module):
             nn.Linear(3, 128), nn.ReLU(), nn.Dropout(DROPOUT_RATE),
             nn.Linear(128, 128), nn.ReLU(), nn.Dropout(DROPOUT_RATE),
             nn.Linear(128, 128), nn.ReLU(), nn.Dropout(DROPOUT_RATE),
-            nn.Linear(128, 3)
+            nn.Linear(128, 6)
         )
     def forward(self, x): return self.net(x)
 
@@ -90,7 +90,7 @@ class Model_3_Large(nn.Module):
             nn.Linear(3, 256), nn.ReLU(), nn.Dropout(DROPOUT_RATE),
             nn.Linear(256, 256), nn.ReLU(), nn.Dropout(DROPOUT_RATE),
             nn.Linear(256, 256), nn.ReLU(), nn.Dropout(DROPOUT_RATE),
-            nn.Linear(256, 3)
+            nn.Linear(256, 6)
         )
     def forward(self, x): return self.net(x)
 
@@ -101,7 +101,7 @@ class Model_4_Mixed(nn.Module):
             nn.Linear(3, 64), nn.ReLU(), nn.Dropout(DROPOUT_RATE),
             nn.Linear(64, 128), nn.ReLU(), nn.Dropout(DROPOUT_RATE),
             nn.Linear(128, 256), nn.ReLU(), nn.Dropout(DROPOUT_RATE),
-            nn.Linear(256, 3)
+            nn.Linear(256, 6)
         )
     def forward(self, x): return self.net(x)
 

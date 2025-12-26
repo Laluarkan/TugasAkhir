@@ -5,25 +5,23 @@ import matplotlib.pyplot as plt
 from mpl_toolkits.mplot3d import Axes3D
 import torch
 import torch.nn as nn
-import joblib  # <--- DI-UNCOMMENT (Diaktifkan lagi)
+import joblib
 
 # Tambahkan path ke API CoppeliaSim
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'api')))
 import sim
 
-print('Program HYBRID IK (NN [Scaled Data] + Jacobian) Started')
+print('Program HYBRID IK (Ref Model Style) Started')
 
 # =========================================
 # 1. KONFIGURASI FILE & MODEL
 # =========================================
-# Pastikan ini adalah model yang DITRAINING DENGAN SCALER
+# Sesuai nama output dari script training yang baru
 MODEL_PATH = "ik_model_REF_TF_Style.pth" 
-
-# Pastikan file scaler ini ada (hasil dari training sebelumnya)
-SCALER_PATH = "scaler_MLP_Global.pkl" 
+SCALER_PATH = "scaler_MLP_Global.pkl"
 
 TARGET_FILENAME = "targets_lengkung.npy"
-USE_QUINTIC_GENERATOR = False  # Set False untuk pakai file npy
+USE_QUINTIC_GENERATOR = False 
 NUM_POINTS = 100
 
 # =========================================
@@ -42,17 +40,19 @@ TOLERANCE = 1e-4        # 0.1 mm
 DAMPING = 0.05          # DLS Damping
 
 # =========================================
-# 3. DEFINISI MODEL
+# 3. DEFINISI MODEL (SESUAI Model_Ref_TFStyle)
 # =========================================
 class IK_Model_Class(nn.Module):
     def __init__(self):
         super(IK_Model_Class, self).__init__()
-        # Pastikan struktur ini SAMA dengan model yang di-load
+        # Struktur persis seperti Model_Ref_TFStyle di training
+        # 3 Input -> 256 -> 256 -> 256 -> 6 Output
+        # TANPA DROPOUT
         self.net = nn.Sequential(
-            nn.Linear(3, 256), nn.ReLU(), # Sesuaikan neuron dgn model Anda
+            nn.Linear(3, 256), nn.ReLU(),
             nn.Linear(256, 256), nn.ReLU(),
             nn.Linear(256, 256), nn.ReLU(),
-            nn.Linear(256, 3)
+            nn.Linear(256, 6) # Output: sin_t1, cos_t1, ..., cos_t3
         )
     def forward(self, x): return self.net(x)
 
@@ -96,55 +96,75 @@ def calculate_jacobian(transforms):
     return np.column_stack((J1, J2, J3))
 
 # =========================================
-# 5. SOLVER HYBRID (NN DENGAN SCALER + JACOBIAN)
+# 5. SOLVER HYBRID (SMOOTH VERSION)
 # =========================================
-def solve_hybrid_ik(target_pos, model, scaler):
-    """
-    Step 1: Predict with NN (SCALED INPUT)
-    Step 2: Refine with Jacobian
-    """
+def solve_hybrid_ik(target_pos, model, scaler, prev_theta=None):
     # --- STEP 1: NN PREDICTION ---
-    # Ubah ke array 2D untuk scaler
-    target_in = np.array([target_pos]) 
-    
-    # Lakukan Scaling (Normalisasi)
+    target_in = np.array([target_pos])
     input_scaled = scaler.transform(target_in)
-    
-    # Ubah ke Tensor
     input_tensor = torch.tensor(input_scaled, dtype=torch.float32)
     
     with torch.no_grad():
-        nn_pred_rad = model(input_tensor).numpy()[0]
+        nn_output = model(input_tensor).numpy()[0] 
     
-    # --- STEP 2: JACOBIAN REFINEMENT ---
-    theta = nn_pred_rad.copy()
+    # Konversi ke Radian
+    th1 = np.arctan2(nn_output[0], nn_output[1])
+    th2 = np.arctan2(nn_output[2], nn_output[3])
+    th3 = np.arctan2(nn_output[4], nn_output[5])
     
-    # Cek error awal hasil NN
+    nn_guess = np.array([th1, th2, th3])
+
+    # --- STEP 2: LOGIKA KONTINUITAS (SMOOTHING) ---
+    if prev_theta is not None:
+        # Jika NN menebak posisi yang jauh dari posisi robot sekarang (lompatan > 0.5 rad)
+        # Kita abaikan tebakan NN, dan pakai posisi terakhir robot sebagai start point
+        # Ini mencegah robot "kejang" atau zig-zag
+        dist = np.linalg.norm(nn_guess - prev_theta)
+        
+        if dist > 0.5: 
+            theta = prev_theta.copy() # Abaikan NN, pakai posisi terakhir
+        else:
+            # Campur (Blend) tebakan NN dengan posisi terakhir agar mulus
+            # 30% NN, 70% Posisi Terakhir
+            theta = (0.3 * nn_guess) + (0.7 * prev_theta)
+    else:
+        theta = nn_guess
+
+    # --- STEP 3: JACOBIAN REFINEMENT ---
+    # Damping dinamis untuk stabilitas
+    CURRENT_DAMPING = 0.15 
+    
     curr_pos, _ = forward_kinematics(theta)
     if np.linalg.norm(target_pos - curr_pos) < TOLERANCE:
-        return theta, True, 0 # NN sudah cukup akurat!
+        return theta, True, 0
 
     for i in range(MAX_ITER_JACOBIAN):
         current_pos, transforms = forward_kinematics(theta)
         error = target_pos - current_pos
         
-        if np.linalg.norm(error) < TOLERANCE:
+        err_norm = np.linalg.norm(error)
+        if err_norm < TOLERANCE:
             return theta, True, i+1
             
         J = calculate_jacobian(transforms)
         
-        lambda_sq = DAMPING**2
+        lambda_val = CURRENT_DAMPING + (0.5 * err_norm)
+        lambda_sq = lambda_val**2
+        
         JJT = J @ J.T
         inv_term = np.linalg.inv(JJT + lambda_sq * np.eye(3))
         d_theta = J.T @ inv_term @ error
         
+        # CLAMPING: Batasi kecepatan perubahan sudut (Max 0.05 rad per iterasi)
+        d_theta = np.clip(d_theta, -0.05, 0.05) 
+        
         theta += d_theta 
-        theta = (theta + np.pi) % (2 * np.pi) - np.pi # Normalize
+        theta = (theta + np.pi) % (2 * np.pi) - np.pi 
         
     return theta, False, MAX_ITER_JACOBIAN
 
 # =========================================
-# 6. QUINTIC GENERATOR
+# 6. QUINTIC GENERATOR (HELPER)
 # =========================================
 def quintic_scaling(t, t_total):
     tau = t / t_total
@@ -167,24 +187,20 @@ def main():
     # --- A. LOAD MODEL & SCALER ---
     print("🧠 Memuat Model AI & Scaler...")
     
-    # Cek keberadaan file
-    if not os.path.exists(MODEL_PATH):
-        print(f"❌ Error: File Model {MODEL_PATH} tidak ditemukan!"); sys.exit()
-    if not os.path.exists(SCALER_PATH):
-        print(f"❌ Error: File Scaler {SCALER_PATH} tidak ditemukan!"); sys.exit()
+    if not os.path.exists(MODEL_PATH) or not os.path.exists(SCALER_PATH):
+        print(f"❌ Error: File tidak ditemukan! Cek {MODEL_PATH} dan {SCALER_PATH}")
+        sys.exit()
         
     model = IK_Model_Class()
     try:
         model.load_state_dict(torch.load(MODEL_PATH))
     except RuntimeError as e:
         print("\n❌ Error Struktur Model!")
-        print("   Pastikan class IK_Model_Class cocok dengan model yg disimpan.")
-        print(f"   Detail: {e}")
+        print("Pastikan class IK_Model_Class cocok dengan Model_Ref_TFStyle.")
+        print(f"Detail: {e}")
         sys.exit()
 
     model.eval()
-    
-    # Load Scaler
     scaler = joblib.load(SCALER_PATH)
     print("✅ Model AI & Scaler Siap.")
 
@@ -205,7 +221,7 @@ def main():
     # --- 1. LOAD TARGETS ---
     targets = []
     if USE_QUINTIC_GENERATOR:
-        print("⚠️ Mode: Generate Quintic Path (Hybrid)")
+        print("⚠️ Mode: Generate Quintic Path")
         p_start = [0.3, -0.2, 0.2]
         p_end   = [0.3,  0.2, 0.4] 
         targets = generate_quintic_path(p_start, p_end, NUM_POINTS)
@@ -220,29 +236,33 @@ def main():
 
     if not targets: print("❌ Error: List target kosong!"); sys.exit()
 
-    # --- 2. PRE-CALCULATION (HYBRID) ---
-    print("\n⚙️ Menghitung IK (Hybrid: NN Scaled -> Jacobian)...")
+    # --- 2. PRE-CALCULATION ---
+    print("\n⚙️ Menghitung IK (Hybrid: Ref Model -> Jacobian)...")
     trajectory_joints = []  
     valid_targets = []      
     
     t_calc_start = time.perf_counter()
     total_iterations = 0
     
+    last_solution = None # Variabel untuk menyimpan solusi sebelumnya
+    
     for idx, target in enumerate(targets):
-        # PANGGIL SOLVER DENGAN SCALER
-        sol, converged, iters = solve_hybrid_ik(target, model, scaler)
+        # Kirim last_solution ke solver
+        sol, converged, iters = solve_hybrid_ik(target, model, scaler, prev_theta=last_solution)
         
         trajectory_joints.append(sol)
         valid_targets.append(target)
         total_iterations += iters
+        
+        # Simpan solusi ini untuk iterasi berikutnya
+        last_solution = sol
 
     t_calc_end = time.perf_counter()
     
-    # --- HITUNG STATISTIK KOMPUTASI ---
     num_valid = len(trajectory_joints)
     if num_valid == 0: print("❌ Gagal Total"); return
 
-    total_calc_time = (t_calc_end - t_calc_start) * 1000 # ms
+    total_calc_time = (t_calc_end - t_calc_start) * 1000 
     avg_time_per_target = total_calc_time / num_valid
     avg_iter = total_iterations / num_valid
 
@@ -251,9 +271,8 @@ def main():
     print(f"⚡ Rata-rata per Target    : {avg_time_per_target:.4f} ms")
     print(f"🔄 Rata-rata Iterasi Jac   : {avg_iter:.1f} iterasi/target")
 
-    # --- 3. INITIALIZATION ---
-    print("\n🚀 Setup posisi awal...")
-    sim.simxSetIntegerSignal(clientID, "PlotSignal", 0, sim.simx_opmode_oneshot)
+    # --- 3. EXECUTION ---
+    print("\n🚀 Memulai gerakan robot...")
     start_joint = trajectory_joints[0]
     
     sim.simxPauseCommunication(clientID, True)
@@ -263,10 +282,6 @@ def main():
     
     for _ in range(20): sim.simxSynchronousTrigger(clientID)
         
-    print("✅ Robot siap. Memulai gerakan jalur...")
-    print("-" * 60)
-
-    # --- 4. EXECUTION PHASE ---
     path_actual_x, path_actual_y, path_actual_z = [], [], []
     stat_errors = []
     t_exec_start = time.time()
@@ -296,59 +311,32 @@ def main():
     total_exec_time = time.time() - t_exec_start
     print("-" * 60)
     
-    # --- 5. STATISTIK AKHIR ---
     mae = np.mean(stat_errors)
     max_err = np.max(stat_errors)
     
-    print(f"🏁 RINGKASAN PERFORMA (HYBRID - SCALED):")
-    print(f"   ► Durasi Gerakan    : {total_exec_time:.2f} detik")
-    print(f"   ► Rata-rata Error   : {mae:.6f} m")
-    print(f"   ► Error Maksimum    : {max_err:.6f} m")
+    print(f"🏁 HASIL AKHIR:")
+    print(f"   MAE Error: {mae:.6f} m")
+    print(f"   Max Error: {max_err:.6f} m")
     
     sim.simxSetIntegerSignal(clientID, "PlotSignal", 0, sim.simx_opmode_oneshot)
     sim.simxFinish(clientID)
 
-    # =========================================
     # VISUALISASI
-    # =========================================
     target_points = np.array(valid_targets)
+    fig = plt.figure(figsize=(10, 5))
     
-    fig = plt.figure(figsize=(14, 7))
-    
-    # Plot 1: 3D Path
     ax1 = fig.add_subplot(1, 2, 1, projection='3d')
-    ax1.plot(target_points[:,0], target_points[:,1], target_points[:,2], 
-             c='red', linestyle='--', linewidth=1, label='Target Path')
-    ax1.plot(path_actual_x, path_actual_y, path_actual_z, 
-             c='green', linewidth=2, label='Hybrid (Scaled)')
-    ax1.set_xlabel('X'); ax1.set_ylabel('Y'); ax1.set_zlabel('Z')
-    ax1.set_title(f'Hybrid Tracking (Scaled NN + Jacobian)\nMAE: {mae:.5f} m')
+    ax1.plot(target_points[:,0], target_points[:,1], target_points[:,2], c='r', linestyle='--', label='Target')
+    ax1.plot(path_actual_x, path_actual_y, path_actual_z, c='b', linewidth=2, label='Actual')
+    ax1.set_title(f'Tracking Path (MAE: {mae:.4f} m)')
     ax1.legend()
     
-    # Plot 2: Error Analysis
-    ax2 = fig.add_subplot(2, 2, 2)
-    ax2.plot(stat_errors, color='green', alpha=0.7)
-    ax2.axhline(mae, c='r', linestyle='--', label=f'MAE: {mae:.4f}')
-    ax2.set_title('Hybrid Error Convergence')
+    ax2 = fig.add_subplot(1, 2, 2)
+    ax2.plot(stat_errors, color='purple')
+    ax2.set_title('Error per Step')
     ax2.set_ylabel('Error (m)')
     ax2.grid(True)
-    ax2.legend()
-
-    # Plot 3: Computation Cost
-    ax3 = fig.add_subplot(2, 2, 4)
-    labels = ['Avg Hybrid (ms)', 'Sim Step (est. ms)']
-    sim_step_est = 50.0 
-    values = [avg_time_per_target, sim_step_est]
     
-    bars = ax3.bar(labels, values, color=['darkgreen', 'orange'])
-    ax3.set_title('Computational Cost')
-    ax3.set_ylabel('Time (ms)')
-    
-    for bar in bars:
-        height = bar.get_height()
-        ax3.text(bar.get_x() + bar.get_width()/2., height,
-                f'{height:.2f}', ha='center', va='bottom')
-
     plt.tight_layout()
     plt.show()
 
