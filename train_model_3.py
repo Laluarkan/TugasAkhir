@@ -16,15 +16,15 @@ from datetime import datetime
 # ======================================================================
 # 0. KONFIGURASI UMUM
 # ======================================================================
-DATASET_NAME = "dataset/dataset_F10000.csv"  # Pastikan nama file sesuai
+DATASET_NAME = "dataset/dataset_f10000.csv"  # Gunakan dataset terbaik
 DATASET_PATH = f"./{DATASET_NAME}"
-LOG_FILENAME = "history_training_log.csv"
+LOG_FILENAME = "result/history_training_log_3deg.csv"
 
 # Hyperparameter Global
-EPOCHS = 150
-PATIENCE = 20
-DROPOUT_RATE = 0.2
-LEARNING_RATE = 0.001
+EPOCHS = 200
+PATIENCE = 100
+DROPOUT_RATE = 0.2  
+LEARNING_RATE = 0.01
 BATCH_SIZE = 64
 
 # ======================================================================
@@ -38,7 +38,8 @@ except FileNotFoundError:
     sys.exit()
 
 X = df[["x", "y", "z"]].values
-Y = df[["sin_t1","cos_t1","sin_t2","cos_t2","sin_t3","cos_t3"]].values
+# Menggunakan degree (3 Output) agar kalkulasi error (derajat) valid
+Y = df[["theta1_deg","theta2_deg","theta3_deg"]].values
 
 X_train, X_test, Y_train, Y_test = train_test_split(X, Y, test_size=0.2, random_state=42)
 print(f"✅ Data Split: Train={len(X_train)}, Test={len(X_test)} (80:20)")
@@ -47,63 +48,133 @@ scaler = StandardScaler()
 X_train_scaled = scaler.fit_transform(X_train)
 X_test_scaled = scaler.transform(X_test)
 
-joblib.dump(scaler, "scaler_MLP_Global.pkl")
+# Pastikan folder result ada sebelum menyimpan scaler
+os.makedirs("result", exist_ok=True)
+joblib.dump(scaler, "model/scaler_MLP_Global.pkl")
 
+# Menggunakan data X mentah (X_train_scaled) dan Y derajat
 train_data = TensorDataset(torch.tensor(X_train_scaled, dtype=torch.float32), torch.tensor(Y_train, dtype=torch.float32))
 test_data = TensorDataset(torch.tensor(X_test_scaled, dtype=torch.float32), torch.tensor(Y_test, dtype=torch.float32))
 
 train_loader = DataLoader(train_data, batch_size=BATCH_SIZE, shuffle=True)
 test_loader = DataLoader(test_data, batch_size=BATCH_SIZE, shuffle=False)
 
-print("✅ Data siap. Memulai Eksperimen Multi-Arsitektur (3 Hidden Layers)...\n")
+print(f"✅ Data siap. LR={LEARNING_RATE}, Patience={PATIENCE}...\n")
 
 # ======================================================================
-# 2. DEFINISI 4 ARSITEKTUR MODEL
+# 2. DEFINISI ARSITEKTUR MODEL (10 VARIASI)
 # ======================================================================
 
-class Model_1_Small(nn.Module):
+# --- KELOMPOK 2 HIDDEN LAYERS (5 Model) ---
+class Model_2L_Small(nn.Module):
     def __init__(self):
-        super(Model_1_Small, self).__init__()
+        super(Model_2L_Small, self).__init__()
+        self.net = nn.Sequential(
+            nn.Linear(3, 64), nn.ReLU(), nn.Dropout(DROPOUT_RATE),
+            nn.Linear(64, 64), nn.ReLU(), nn.Dropout(DROPOUT_RATE),
+            nn.Linear(64, 3) 
+        )
+    def forward(self, x): return self.net(x)
+
+class Model_2L_Medium(nn.Module):
+    def __init__(self):
+        super(Model_2L_Medium, self).__init__()
+        self.net = nn.Sequential(
+            nn.Linear(3, 128), nn.ReLU(), nn.Dropout(DROPOUT_RATE),
+            nn.Linear(128, 128), nn.ReLU(), nn.Dropout(DROPOUT_RATE),
+            nn.Linear(128, 3) 
+        )
+    def forward(self, x): return self.net(x)
+
+class Model_2L_Large(nn.Module):
+    def __init__(self):
+        super(Model_2L_Large, self).__init__()
+        self.net = nn.Sequential(
+            nn.Linear(3, 256), nn.ReLU(), nn.Dropout(DROPOUT_RATE),
+            nn.Linear(256, 256), nn.ReLU(), nn.Dropout(DROPOUT_RATE),
+            nn.Linear(256, 3) 
+        )
+    def forward(self, x): return self.net(x)
+
+class Model_2L_Mixed(nn.Module):
+    def __init__(self):
+        super(Model_2L_Mixed, self).__init__()
+        self.net = nn.Sequential(
+            nn.Linear(3, 64), nn.ReLU(), nn.Dropout(DROPOUT_RATE),
+            nn.Linear(64, 128), nn.ReLU(), nn.Dropout(DROPOUT_RATE),
+            nn.Linear(128, 3) 
+        )
+    def forward(self, x): return self.net(x)
+
+class Model_2L_Ref(nn.Module):
+    def __init__(self):
+        super(Model_2L_Ref, self).__init__()
+        # Tanpa Dropout sama sekali (Sebagai baseline pembanding 2 layer)
+        self.net = nn.Sequential(
+            nn.Linear(3, 256), nn.ReLU(),
+            nn.Linear(256, 256), nn.ReLU(),
+            nn.Linear(256, 3) 
+        )
+    def forward(self, x): return self.net(x)
+
+
+# --- KELOMPOK 3 HIDDEN LAYERS (5 Model) ---
+class Model_3L_Small(nn.Module):
+    def __init__(self):
+        super(Model_3L_Small, self).__init__()
         self.net = nn.Sequential(
             nn.Linear(3, 64), nn.ReLU(), nn.Dropout(DROPOUT_RATE),
             nn.Linear(64, 64), nn.ReLU(), nn.Dropout(DROPOUT_RATE),
             nn.Linear(64, 64), nn.ReLU(), nn.Dropout(DROPOUT_RATE),
-            nn.Linear(64, 6)
+            nn.Linear(64, 3) 
         )
     def forward(self, x): return self.net(x)
 
-class Model_2_Medium(nn.Module):
+class Model_3L_Medium(nn.Module):
     def __init__(self):
-        super(Model_2_Medium, self).__init__()
+        super(Model_3L_Medium, self).__init__()
         self.net = nn.Sequential(
             nn.Linear(3, 128), nn.ReLU(), nn.Dropout(DROPOUT_RATE),
             nn.Linear(128, 128), nn.ReLU(), nn.Dropout(DROPOUT_RATE),
             nn.Linear(128, 128), nn.ReLU(), nn.Dropout(DROPOUT_RATE),
-            nn.Linear(128, 6)
+            nn.Linear(128, 3) 
         )
     def forward(self, x): return self.net(x)
 
-class Model_3_Large(nn.Module):
+class Model_3L_Large(nn.Module):
     def __init__(self):
-        super(Model_3_Large, self).__init__()
+        super(Model_3L_Large, self).__init__()
         self.net = nn.Sequential(
             nn.Linear(3, 256), nn.ReLU(), nn.Dropout(DROPOUT_RATE),
             nn.Linear(256, 256), nn.ReLU(), nn.Dropout(DROPOUT_RATE),
             nn.Linear(256, 256), nn.ReLU(), nn.Dropout(DROPOUT_RATE),
-            nn.Linear(256, 6)
+            nn.Linear(256, 3) 
         )
     def forward(self, x): return self.net(x)
 
-class Model_4_Mixed(nn.Module):
+class Model_3L_Mixed(nn.Module):
     def __init__(self):
-        super(Model_4_Mixed, self).__init__()
+        super(Model_3L_Mixed, self).__init__()
         self.net = nn.Sequential(
             nn.Linear(3, 64), nn.ReLU(), nn.Dropout(DROPOUT_RATE),
             nn.Linear(64, 128), nn.ReLU(), nn.Dropout(DROPOUT_RATE),
             nn.Linear(128, 256), nn.ReLU(), nn.Dropout(DROPOUT_RATE),
-            nn.Linear(256, 6)
+            nn.Linear(256, 3) 
         )
     def forward(self, x): return self.net(x)
+
+class Model_3L_Ref(nn.Module):
+    def __init__(self):
+        super(Model_3L_Ref, self).__init__()
+        # Tanpa Dropout sama sekali (Sebagai baseline pembanding 3 layer)
+        self.net = nn.Sequential(
+            nn.Linear(3, 256), nn.ReLU(),
+            nn.Linear(256, 256), nn.ReLU(),
+            nn.Linear(256, 256), nn.ReLU(),
+            nn.Linear(256, 3) 
+        )
+    def forward(self, x): return self.net(x)
+
 
 # ======================================================================
 # 3. FUNGSI TRAINING & EVALUASI
@@ -118,20 +189,24 @@ def evaluate_accuracy_degrees(model, loader):
     with torch.no_grad():
         for X_batch, Y_batch in loader:
             outputs = model(X_batch)
+            
+            # Hitung selisih langsung karena data sudah berupa DERAJAT
             abs_diff = torch.abs(outputs - Y_batch)
-            abs_diff_deg = abs_diff * (180.0 / np.pi)
-            errors.extend(abs_diff_deg.numpy().flatten())
+            
+            # Koreksi masalah Wrap-Around untuk derajat (contoh: 359 derajat dan 1 derajat selisihnya 2)
+            abs_diff = abs_diff % 360.0
+            abs_diff = torch.where(abs_diff > 180.0, 360.0 - abs_diff, abs_diff)
+            
+            errors.extend(abs_diff.numpy().flatten())
+            
     return np.mean(errors), np.max(errors)
 
 def train_experiment(model, model_name, structure_desc):
-    """
-    Melatih model dan MENGEMBALIKAN dictionary dengan detail struktur.
-    """
-    print(f"🚀 MEMULAI EXPERIMENT: {model_name} ({structure_desc})")
+    print(f"\n🚀 MEMULAI EXPERIMENT: {model_name} ({structure_desc})")
     start_time = time.time()
     
-    criterion = nn.MSELoss()
-    optimizer = optim.Adam(model.parameters(), lr=LEARNING_RATE)
+    criterion = nn.MSELoss() 
+    optimizer = optim.Adam(model.parameters(), lr=LEARNING_RATE) 
     
     best_val_loss = float('inf')
     counter = 0
@@ -160,7 +235,7 @@ def train_experiment(model, model_name, structure_desc):
                 val_loss += loss.item()
         avg_val = val_loss / len(test_loader)
         
-        # Early Stopping
+        # Early Stopping Logic
         if avg_val < best_val_loss:
             best_val_loss = avg_val
             best_model_wts = copy.deepcopy(model.state_dict())
@@ -173,7 +248,10 @@ def train_experiment(model, model_name, structure_desc):
             break
 
     duration = time.time() - start_time
-    save_path = f"ik_model_{model_name}.pth"
+    
+    # Simpan model di folder result
+    os.makedirs("result", exist_ok=True)
+    save_path = f"model/ik_model_{model_name}.pth"
     torch.save(best_model_wts, save_path)
     
     model.load_state_dict(best_model_wts)
@@ -183,10 +261,9 @@ def train_experiment(model, model_name, structure_desc):
     print(f"   ✅ Selesai. MAE: {mae_deg:.4f}° | Time: {duration:.2f}s")
     print("-" * 60)
     
-    # --- MENYUSUN DATA UNTUK TABEL OUTPUT ---
     return {
         "Timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        "Dataset Used": DATASET_NAME, # Menambahkan info dataset
+        "Dataset Used": DATASET_NAME,
         "Model Name": model_name,
         "Architecture": structure_desc,
         "Epochs": final_epoch,
@@ -197,15 +274,23 @@ def train_experiment(model, model_name, structure_desc):
     }
 
 # ======================================================================
-# 4. EKSEKUSI & GENERATE TABEL
+# 4. EKSEKUSI
 # ======================================================================
 
-# Kita tambahkan deskripsi struktur neuron di sini
 experiments = [
-    (Model_1_Small(),  "1_Small",  "3 Layers [64-64-64]"),
-    (Model_2_Medium(), "2_Medium", "3 Layers [128-128-128]"),
-    (Model_3_Large(),  "3_Large",  "3 Layers [256-256-256]"),
-    (Model_4_Mixed(),  "4_Mixed",  "3 Layers [64-128-256]")
+    # KELOMPOK 2 HIDDEN LAYERS (5 Model)
+    (Model_2L_Small(),      "2L_Small",      "2 Layers [64-64]"),
+    (Model_2L_Medium(),     "2L_Medium",     "2 Layers [128-128]"),
+    (Model_2L_Large(),      "2L_Large",      "2 Layers [256-256]"),
+    (Model_2L_Mixed(),      "2L_Mixed",      "2 Layers [64-128]"),
+    (Model_2L_Ref(),        "2L_Ref_Baseline","2 Layers [256-256] (NoDrop)"),
+    
+    # KELOMPOK 3 HIDDEN LAYERS (5 Model)
+    (Model_3L_Small(),      "3L_Small",      "3 Layers [64-64-64]"),
+    (Model_3L_Medium(),     "3L_Medium",     "3 Layers [128-128-128]"),
+    (Model_3L_Large(),      "3L_Large",      "3 Layers [256-256-256]"),
+    (Model_3L_Mixed(),      "3L_Mixed",      "3 Layers [64-128-256]"),
+    (Model_3L_Ref(),        "3L_Ref_Baseline","3 Layers [256-256-256] (NoDrop)")
 ]
 
 all_results = []
@@ -214,28 +299,22 @@ for model_instance, name, struct_desc in experiments:
     result_data = train_experiment(model_instance, name, struct_desc)
     all_results.append(result_data)
 
-# --- MENYIMPAN HASIL (APPEND MODE) ---
+# --- MENYIMPAN HASIL ---
 print("\n📊 --- MENYIMPAN HASIL KE LOG ---")
-
 df_results = pd.DataFrame(all_results)
-
-# Mengatur Urutan Kolom (Dataset & Timestamp ditaruh paling depan agar jelas)
 column_order = ["Timestamp", "Dataset Used", "Model Name", "Architecture", 
                 "Epochs", "Avg Error (deg)", "Max Error (deg)", "Params", "Time (s)"]
 df_results = df_results[column_order]
 
-# Tampilkan Hasil Run Kali Ini di Console
-print("Hasil Eksekusi Saat Ini:")
+print("Hasil Eksekusi Keseluruhan:")
 print(df_results.to_string(index=False))
 
-# Logika Penyimpanan: Append vs Write New
+# Pastikan folder 'result' ada sebelum menyimpan file log
+os.makedirs(os.path.dirname(LOG_FILENAME), exist_ok=True)
+
 if not os.path.isfile(LOG_FILENAME):
-    # Jika file belum ada, buat baru dengan Header
     df_results.to_csv(LOG_FILENAME, index=False)
-    print(f"\n📝 File baru dibuat: {LOG_FILENAME}")
 else:
-    # Jika file sudah ada, tambahkan data tanpa Header (mode='a')
     df_results.to_csv(LOG_FILENAME, mode='a', header=False, index=False)
-    print(f"\n➕ Hasil ditambahkan ke file yang ada: {LOG_FILENAME}")
 
 print("\n🎉 SELESAI!")

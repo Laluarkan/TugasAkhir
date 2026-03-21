@@ -15,9 +15,9 @@ print('Program started')
 # KONFIGURASI
 # ==========================================
 # Step grid
-joint1_range = np.arange(0, 181, 22.5)    
-joint2_range = np.arange(45, -136, -22.5)   
-joint3_range = np.arange(-45, 316, 45)    
+joint1_range = np.arange(0, 181, 10.5)    
+joint2_range = np.arange(45, -136, -10.5)   
+joint3_range = np.arange(-45, 316, 21.1)    
 
 # Toleransi pergerakan robot (agar dianggap "sampai" di posisi target)
 TOL_MOVE = math.radians(0.5)
@@ -26,7 +26,7 @@ TOL_MOVE = math.radians(0.5)
 VALIDATION_THRESHOLD = 0.0005  # 0.5 mm
 
 # Nama file output CSV
-CSV_FILE = "dataset/dataset_F500.csv"
+CSV_FILE = "dataset/dataset_f5000.csv"
 
 # ==========================================
 # FUNGSI KINEMATIKA (FK)
@@ -187,12 +187,13 @@ def main():
                     # Print status ke terminal
                     print(f"[{processed_count}/{total_iterations}] \t| {error_distance:.6f} \t| {status_msg}")
 
+    # ===== BAGIAN OUTPUT YANG DIUBAH SESUAI PERMINTAAN =====
     print("-" * 40)
     print(f"Selesai.")
-    print(f"Total Data Diproses : {processed_count}")
-    print(f"Data Disimpan       : {saved_count}")
-    print(f"Data Dibuang        : {skipped_count}")
-    print(f"File tersimpan di   : {CSV_FILE}")
+    print(f"Total Iterasi Kombinasi : {total_iterations}")
+    print(f"Total Data Disimpan     : {saved_count}")
+    print(f"Total Data Dibuang      : {skipped_count}")
+    print(f"File tersimpan di       : {CSV_FILE}")
     
     sim.simxFinish(clientID)
 

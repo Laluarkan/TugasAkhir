@@ -1,5 +1,0 @@
-Model Name,Architecture,Epochs,Avg Error (deg),Max Error (deg),Params,Time (s)
-3_Large,3 Layers [256-256-256],104,5.4342,48.3759,133379,5.1
-2_Medium,3 Layers [128-128-128],121,6.1855,48.2065,33923,5.5
-4_Mixed,3 Layers [64-128-256],129,7.1505,52.6078,42371,5.05
-1_Small,3 Layers [64-64-64],150,7.437,49.2001,8771,8.74

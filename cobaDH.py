@@ -8,14 +8,14 @@ from mpl_toolkits.mplot3d import Axes3D
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'api')))
 import sim
 
-print('Program IK Continuous Path (Quintic + Stats) Started')
+print('Program IK Continuous/PTP Path (Auto-Detect) Started')
 
 # =========================================
 # KONFIGURASI
 # ==========================================
-TARGET_FILENAME = "targets_lurus.npy"
-USE_QUINTIC_GENERATOR = False  # Set True untuk generate jalur mulus otomatis (abaikan file)
-NUM_POINTS = 100              # Jumlah titik untuk trajectory generator
+TARGET_FILENAME = "target/targets_lengkung.npy" # Bebas ubah ke targets_lurus/lengkung
+USE_QUINTIC_GENERATOR = False  
+NUM_POINTS = 100              
 
 # =========================================
 # PARAMETER FISIK
@@ -29,28 +29,17 @@ LATERAL_OFFSET = 0.15
 # FUNGSI TRAJECTORY POLYNOMIAL (QUINTIC)
 # ==========================================
 def quintic_scaling(t, t_total):
-    """
-    Menghitung faktor skala s(t) menggunakan polinomial orde 5.
-    Memastikan kecepatan dan akselerasi 0 di awal dan akhir (Gerakan Mulus).
-    Rumus: s(tau) = 10*tau^3 - 15*tau^4 + 6*tau^5, dimana tau = t / t_total
-    """
     tau = t / t_total
     return 10 * (tau**3) - 15 * (tau**4) + 6 * (tau**5)
 
 def generate_quintic_path(start_pos, end_pos, num_points):
-    """Generate jalur 3D mulus antara dua titik."""
     path = []
     start_pos = np.array(start_pos)
     end_pos = np.array(end_pos)
-    
     for i in range(num_points):
-        # t berjalan dari 0 sampai total waktu (disimulasikan dengan index)
         s = quintic_scaling(i, num_points - 1)
-        
-        # Interpolasi posisi berdasarkan scaling factor s
         current_pos = start_pos + (end_pos - start_pos) * s
         path.append(current_pos.tolist())
-    
     return path
 
 # =========================================
@@ -102,23 +91,17 @@ def main():
     
     sim.simxSynchronous(clientID, True)
 
-    # Handles
     _, tip_h = sim.simxGetObjectHandle(clientID, 'tip', sim.simx_opmode_blocking)
     joint_names = ['joint1', 'joint2', 'joint3']
     joint_h = [sim.simxGetObjectHandle(clientID, n, sim.simx_opmode_blocking)[1] for n in joint_names]
 
     sim.simxStartSimulation(clientID, sim.simx_opmode_blocking)
 
-    # --- 1. LOAD TARGETS (DENGAN OPSIONAL QUINTIC) ---
     targets = []
-    
     if USE_QUINTIC_GENERATOR:
-        print("⚠️ Mode: Generate Quintic Path (Sangat Mulus)")
-        # Contoh titik awal dan akhir (bisa disesuaikan)
         p_start = [0.3, -0.2, 0.2]
         p_end   = [0.3,  0.2, 0.4] 
         targets = generate_quintic_path(p_start, p_end, NUM_POINTS)
-        print(f"✅ Generated {len(targets)} quintic points.")
     else:
         print(f"📂 Memuat file: {TARGET_FILENAME}")
         if os.path.exists(TARGET_FILENAME):
@@ -128,13 +111,25 @@ def main():
         else:
             print(f"❌ File tidak ditemukan."); sys.exit()
 
-    # --- 2. PRE-CALCULATION & TIMING STATS ---
+    if not targets: print("❌ Error: List target kosong!"); sys.exit()
+
+    # --- AUTO DETECT MODE ---
+    is_continuous = False
+    if len(targets) > 1:
+        dist_step = np.linalg.norm(np.array(targets[0]) - np.array(targets[1]))
+        if dist_step < 0.05: # Jika jarak antar titik < 5 cm
+            is_continuous = True
+            
+    if is_continuous:
+        print("🛣️ Terdeteksi Mode: CONTINUOUS PATH (Jalur Mulus, titik rapat)")
+    else:
+        print("🎯 Terdeteksi Mode: POINT-TO-POINT (Target Acak, menunggu di tiap titik)")
+
     print("\n⚙️ Menghitung IK...")
     trajectory_joints = []  
     valid_targets = []      
     
-    # Mulai Timer Komputasi
-    t_calc_start = time.perf_counter() # High precision timer
+    t_calc_start = time.perf_counter() 
     
     for target in targets:
         sol = solve_ik_corrected(target[0], target[1], target[2])
@@ -144,8 +139,7 @@ def main():
             
     t_calc_end = time.perf_counter()
     
-    # --- HITUNG STATISTIK KOMPUTASI ---
-    total_calc_time = (t_calc_end - t_calc_start) * 1000 # convert to ms
+    total_calc_time = (t_calc_end - t_calc_start) * 1000 
     num_valid = len(trajectory_joints)
     
     if num_valid == 0:
@@ -156,8 +150,7 @@ def main():
     print(f"⏱️  Total Waktu Komputasi IK : {total_calc_time:.4f} ms")
     print(f"⚡ Rata-rata per Target     : {avg_time_per_target:.4f} ms")
     
-    # --- 3. INITIALIZATION ---
-    print("\n🚀 Setup posisi awal...")
+    print("\n🚀 Setup posisi awal (Bergerak menuju titik Start)...")
     sim.simxSetIntegerSignal(clientID, "PlotSignal", 0, sim.simx_opmode_oneshot)
     start_joint = trajectory_joints[0]
     
@@ -166,19 +159,17 @@ def main():
         sim.simxSetJointTargetPosition(clientID, joint_h[i], start_joint[i], sim.simx_opmode_oneshot)
     sim.simxPauseCommunication(clientID, False)
     
-    for _ in range(15): sim.simxSynchronousTrigger(clientID) # Stabilisasi
+    for _ in range(100): sim.simxSynchronousTrigger(clientID) 
         
-    print("✅ Robot siap. Memulai gerakan jalur...")
+    print("✅ Robot siap dan stabil. Memulai eksekusi...")
     print("-" * 60)
 
-    # --- 4. EXECUTION PHASE ---
     path_actual_x, path_actual_y, path_actual_z = [], [], []
     stat_errors = []
     
     t_exec_start = time.time()
 
     for i, joint_cfg in enumerate(trajectory_joints):
-        
         sim.simxPauseCommunication(clientID, True)
         sim.simxSetJointTargetPosition(clientID, joint_h[0], joint_cfg[0], sim.simx_opmode_oneshot)
         sim.simxSetJointTargetPosition(clientID, joint_h[1], joint_cfg[1], sim.simx_opmode_oneshot)
@@ -186,83 +177,83 @@ def main():
         sim.simxSetIntegerSignal(clientID, "PlotSignal", 1, sim.simx_opmode_oneshot)
         sim.simxPauseCommunication(clientID, False)
         
-        sim.simxSynchronousTrigger(clientID)
+        target_now = valid_targets[i]
         
-        # Data Logging
-        _, pos = sim.simxGetObjectPosition(clientID, tip_h, -1, sim.simx_opmode_blocking)
+        # LOGIKA TUNGGU SESUAI MODE
+        if is_continuous:
+            sim.simxSynchronousTrigger(clientID)
+            _, pos = sim.simxGetObjectPosition(clientID, tip_h, -1, sim.simx_opmode_blocking)
+        else:
+            # Mode Target Acak: Tunggu robot bergerak dan stabil (~2.5 detik)
+            for _ in range(50):
+                sim.simxSynchronousTrigger(clientID)
+            _, pos = sim.simxGetObjectPosition(clientID, tip_h, -1, sim.simx_opmode_blocking)
+
+        err = np.linalg.norm(np.array(pos) - np.array(target_now))
+        
         path_actual_x.append(pos[0])
         path_actual_y.append(pos[1])
         path_actual_z.append(pos[2])
-
-        target_now = valid_targets[i]
-        err = np.linalg.norm(np.array(pos) - np.array(target_now))
         stat_errors.append(err)
         
-        # Print sparse logs
-        if i % 20 == 0 or i == num_valid-1:
+        if i % (20 if is_continuous else 2) == 0 or i == num_valid-1:
             print(f"Step {i:<3} | Err: {err:.6f} m")
 
     total_exec_time = time.time() - t_exec_start
     print("-" * 60)
     
-    # --- 5. STATISTIK AKHIR (MAE & SUMMARY) ---
     mae = np.mean(stat_errors)
     max_err = np.max(stat_errors)
-    min_err = np.min(stat_errors)
     std_dev = np.std(stat_errors)
+    rmse = np.sqrt(np.mean(np.square(stat_errors))) 
 
     print(f"🏁 RINGKASAN PERFORMA:")
-    print(f"   ► Durasi Gerakan    : {total_exec_time:.2f} detik")
+    print(f"   ► Durasi Eksekusi      : {total_exec_time:.2f} detik")
     print(f"   ► Rata-rata Error (MAE): {mae:.6f} m")
+    print(f"   ► RMSE (Tracking Error): {rmse:.6f} m")
     print(f"   ► Error Maksimum       : {max_err:.6f} m")
     print(f"   ► Standar Deviasi      : {std_dev:.6f} m")
     
     sim.simxSetIntegerSignal(clientID, "PlotSignal", 0, sim.simx_opmode_oneshot)
     sim.simxFinish(clientID)
 
-    # =========================================
-    # VISUALISASI
-    # =========================================
+    base_name = os.path.basename(TARGET_FILENAME).replace('.npy', '')
+    np.save(f"error_dh_{base_name}.npy", stat_errors)
+    np.save(f"time_dh_{base_name}.npy", np.array([avg_time_per_target]))
+
     target_points = np.array(valid_targets)
-    
     fig = plt.figure(figsize=(14, 7))
     
-    # Plot 1: 3D Path
     ax1 = fig.add_subplot(1, 2, 1, projection='3d')
-    ax1.plot(target_points[:,0], target_points[:,1], target_points[:,2], 
-             c='red', linestyle='--', linewidth=1, label='Target Path (Quintic)')
-    ax1.plot(path_actual_x, path_actual_y, path_actual_z, 
-             c='blue', linewidth=2, label='Actual Robot Path')
+    # Jika mode acak, plot titik-titik saja (scatter), bukan garis putus-putus
+    if is_continuous:
+        ax1.plot(target_points[:,0], target_points[:,1], target_points[:,2], c='red', linestyle='--', label='Target Path')
+    else:
+        ax1.scatter(target_points[:,0], target_points[:,1], target_points[:,2], c='red', s=50, label='Random Targets')
+        
+    ax1.plot(path_actual_x, path_actual_y, path_actual_z, c='blue', linewidth=2, marker='o' if not is_continuous else None, label='Actual Robot Pos')
     ax1.set_xlabel('X'); ax1.set_ylabel('Y'); ax1.set_zlabel('Z')
-    ax1.set_title(f'3D Path Tracking\nMAE: {mae:.5f} m')
+    ax1.set_title(f'3D Path Tracking (DH)\nMAE: {mae:.5f} m | RMSE: {rmse:.5f} m')
+    ax1.set_xlim([0.0, 0.6]); ax1.set_ylim([-0.3, 0.3]); ax1.set_zlim([0, 0.6])
     ax1.legend()
     
-    # Plot 2: Error Analysis
     ax2 = fig.add_subplot(2, 2, 2)
-    ax2.plot(stat_errors, color='purple', alpha=0.7)
+    ax2.plot(stat_errors, color='purple', alpha=0.7, marker='o' if not is_continuous else None)
     ax2.axhline(mae, c='r', linestyle='--', label=f'MAE: {mae:.4f}')
-    ax2.set_title('Tracking Error per Step')
+    ax2.set_title('Settled Error per Target' if not is_continuous else 'Tracking Error per Step')
     ax2.set_ylabel('Error (m)')
     ax2.grid(True, linestyle=':', alpha=0.6)
     ax2.legend()
 
-    # Plot 3: Computation Time Bar (Visualisasi Kinerja Komputasi)
     ax3 = fig.add_subplot(2, 2, 4)
-    # Membuat visualisasi bar sederhana untuk performa
     labels = ['Avg IK Calc (ms)', 'Sim Step (est. ms)']
-    # Simulasi step biasanya ~50ms (default settings), IK kita hitung tadi
     sim_step_est = 50.0 
     values = [avg_time_per_target, sim_step_est]
-    
     bars = ax3.bar(labels, values, color=['green', 'orange'])
     ax3.set_title('Computational Cost')
-    ax3.set_ylabel('Time (ms)')
-    
-    # Label di atas bar
     for bar in bars:
         height = bar.get_height()
-        ax3.text(bar.get_x() + bar.get_width()/2., height,
-                f'{height:.2f}', ha='center', va='bottom')
+        ax3.text(bar.get_x() + bar.get_width()/2., height, f'{height:.2f}', ha='center', va='bottom')
 
     plt.tight_layout()
     plt.show()

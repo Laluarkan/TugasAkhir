@@ -1,0 +1,81 @@
+Timestamp,Dataset Used,Model Name,Architecture,Epochs,Avg Error (deg),Max Error (deg),Params,Time (s)
+2026-03-13 22:56:26,dataset/dataset_s500.csv,2L_Small,2 Layers [64-64],200,17.0792,99.4453,4611,4.81
+2026-03-13 22:56:31,dataset/dataset_s500.csv,2L_Medium,2 Layers [128-128],200,14.2531,91.0936,17411,4.3
+2026-03-13 22:56:35,dataset/dataset_s500.csv,2L_Large,2 Layers [256-256],200,13.1613,90.4374,67587,4.32
+2026-03-13 22:56:38,dataset/dataset_s500.csv,2L_Mixed,2 Layers [64-128],200,14.8041,95.7077,8963,3.18
+2026-03-13 22:56:42,dataset/dataset_s500.csv,2L_Ref_Baseline,2 Layers [256-256] (NoDrop),200,11.9882,107.004,67587,3.42
+2026-03-13 22:56:46,dataset/dataset_s500.csv,3L_Small,3 Layers [64-64-64],200,15.5406,111.1859,8771,3.93
+2026-03-13 22:56:50,dataset/dataset_s500.csv,3L_Medium,3 Layers [128-128-128],200,13.2662,110.4979,33923,4.69
+2026-03-13 22:56:57,dataset/dataset_s500.csv,3L_Large,3 Layers [256-256-256],200,13.9512,110.8309,133379,6.41
+2026-03-13 22:57:01,dataset/dataset_s500.csv,3L_Mixed,3 Layers [64-128-256],200,13.1377,98.1954,42371,4.84
+2026-03-13 22:57:07,dataset/dataset_s500.csv,3L_Ref_Baseline,3 Layers [256-256-256] (NoDrop),200,10.6072,109.5933,133379,5.68
+2026-03-13 22:57:34,dataset/dataset_s1000.csv,2L_Small,2 Layers [64-64],200,14.1984,141.059,4611,7.81
+2026-03-13 22:57:41,dataset/dataset_s1000.csv,2L_Medium,2 Layers [128-128],200,11.3697,117.3806,17411,6.65
+2026-03-13 22:57:49,dataset/dataset_s1000.csv,2L_Large,2 Layers [256-256],200,10.5054,102.2789,67587,8.11
+2026-03-13 22:57:59,dataset/dataset_s1000.csv,2L_Mixed,2 Layers [64-128],200,12.9829,116.1288,8963,10.12
+2026-03-13 22:58:08,dataset/dataset_s1000.csv,2L_Ref_Baseline,2 Layers [256-256] (NoDrop),200,9.1514,93.0347,67587,9.46
+2026-03-13 22:58:18,dataset/dataset_s1000.csv,3L_Small,3 Layers [64-64-64],200,12.3654,123.0616,8771,9.22
+2026-03-13 22:58:29,dataset/dataset_s1000.csv,3L_Medium,3 Layers [128-128-128],200,10.7736,114.3354,33923,11.39
+2026-03-13 22:58:41,dataset/dataset_s1000.csv,3L_Large,3 Layers [256-256-256],200,9.5947,119.9633,133379,12.0
+2026-03-13 22:58:51,dataset/dataset_s1000.csv,3L_Mixed,3 Layers [64-128-256],200,11.0369,109.805,42371,10.34
+2026-03-13 22:59:04,dataset/dataset_s1000.csv,3L_Ref_Baseline,3 Layers [256-256-256] (NoDrop),200,7.417,110.373,133379,12.62
+2026-03-13 22:59:51,dataset/dataset_s5000.csv,2L_Small,2 Layers [64-64],200,9.5564,126.4878,4611,25.0
+2026-03-13 23:00:19,dataset/dataset_s5000.csv,2L_Medium,2 Layers [128-128],200,7.6535,132.1919,17411,27.8
+2026-03-13 23:00:55,dataset/dataset_s5000.csv,2L_Large,2 Layers [256-256],200,7.0421,131.4038,67587,35.98
+2026-03-13 23:01:26,dataset/dataset_s5000.csv,2L_Mixed,2 Layers [64-128],200,8.6122,123.19,8963,31.05
+2026-03-13 23:02:06,dataset/dataset_s5000.csv,2L_Ref_Baseline,2 Layers [256-256] (NoDrop),200,5.4985,142.393,67587,40.3
+2026-03-13 23:02:43,dataset/dataset_s5000.csv,3L_Small,3 Layers [64-64-64],200,8.6868,116.5059,8771,36.94
+2026-03-13 23:03:20,dataset/dataset_s5000.csv,3L_Medium,3 Layers [128-128-128],200,7.8951,131.6395,33923,37.15
+2026-03-13 23:04:08,dataset/dataset_s5000.csv,3L_Large,3 Layers [256-256-256],194,7.8303,103.0146,133379,48.35
+2026-03-13 23:04:41,dataset/dataset_s5000.csv,3L_Mixed,3 Layers [64-128-256],177,7.9339,149.7877,42371,32.17
+2026-03-13 23:05:19,dataset/dataset_s5000.csv,3L_Ref_Baseline,3 Layers [256-256-256] (NoDrop),189,5.9552,144.2297,133379,38.51
+2026-03-13 23:07:14,dataset/dataset_s10000.csv,2L_Small,2 Layers [64-64],200,7.7447,118.3848,4611,58.26
+2026-03-13 23:08:20,dataset/dataset_s10000.csv,2L_Medium,2 Layers [128-128],200,6.7054,113.6406,17411,65.93
+2026-03-13 23:09:43,dataset/dataset_s10000.csv,2L_Large,2 Layers [256-256],200,5.9447,106.836,67587,82.92
+2026-03-13 23:10:42,dataset/dataset_s10000.csv,2L_Mixed,2 Layers [64-128],200,8.1498,111.5992,8963,59.47
+2026-03-13 23:11:51,dataset/dataset_s10000.csv,2L_Ref_Baseline,2 Layers [256-256] (NoDrop),200,4.7803,114.8922,67587,68.34
+2026-03-13 23:12:59,dataset/dataset_s10000.csv,3L_Small,3 Layers [64-64-64],200,8.3773,114.9481,8771,68.33
+2026-03-13 23:14:24,dataset/dataset_s10000.csv,3L_Medium,3 Layers [128-128-128],200,6.9528,150.3397,33923,84.69
+2026-03-13 23:16:25,dataset/dataset_s10000.csv,3L_Large,3 Layers [256-256-256],200,6.6928,109.1799,133379,120.94
+2026-03-13 23:17:49,dataset/dataset_s10000.csv,3L_Mixed,3 Layers [64-128-256],189,7.4525,147.5115,42371,84.01
+2026-03-13 23:19:25,dataset/dataset_s10000.csv,3L_Ref_Baseline,3 Layers [256-256-256] (NoDrop),200,4.4696,122.6752,133379,95.75
+2026-03-13 23:21:20,dataset/dataset_f500.csv,2L_Small,2 Layers [64-64],200,45.3907,177.1622,4611,4.49
+2026-03-13 23:21:22,dataset/dataset_f500.csv,2L_Medium,2 Layers [128-128],155,46.3697,175.4936,17411,2.62
+2026-03-13 23:21:25,dataset/dataset_f500.csv,2L_Large,2 Layers [256-256],144,43.7109,179.9531,67587,2.84
+2026-03-13 23:21:28,dataset/dataset_f500.csv,2L_Mixed,2 Layers [64-128],200,45.0842,176.8366,8963,2.79
+2026-03-13 23:21:31,dataset/dataset_f500.csv,2L_Ref_Baseline,2 Layers [256-256] (NoDrop),179,43.2014,178.3955,67587,2.7
+2026-03-13 23:21:34,dataset/dataset_f500.csv,3L_Small,3 Layers [64-64-64],200,44.8312,179.2714,8771,3.21
+2026-03-13 23:21:37,dataset/dataset_f500.csv,3L_Medium,3 Layers [128-128-128],176,44.6571,179.7552,33923,3.42
+2026-03-13 23:21:41,dataset/dataset_f500.csv,3L_Large,3 Layers [256-256-256],143,44.3474,177.8907,133379,3.71
+2026-03-13 23:21:44,dataset/dataset_f500.csv,3L_Mixed,3 Layers [64-128-256],168,44.6371,179.2948,42371,3.32
+2026-03-13 23:21:47,dataset/dataset_f500.csv,3L_Ref_Baseline,3 Layers [256-256-256] (NoDrop),123,46.4707,179.9235,133379,2.46
+2026-03-13 23:22:03,dataset/dataset_f1000.csv,2L_Small,2 Layers [64-64],200,44.4881,178.3478,4611,5.98
+2026-03-13 23:22:08,dataset/dataset_f1000.csv,2L_Medium,2 Layers [128-128],200,43.5166,178.0449,17411,5.5
+2026-03-13 23:22:14,dataset/dataset_f1000.csv,2L_Large,2 Layers [256-256],179,43.5432,177.5746,67587,6.14
+2026-03-13 23:22:20,dataset/dataset_f1000.csv,2L_Mixed,2 Layers [64-128],200,43.3433,173.7517,8963,5.23
+2026-03-13 23:22:24,dataset/dataset_f1000.csv,2L_Ref_Baseline,2 Layers [256-256] (NoDrop),176,44.4393,179.8938,67587,4.83
+2026-03-13 23:22:30,dataset/dataset_f1000.csv,3L_Small,3 Layers [64-64-64],200,43.9227,177.6054,8771,5.81
+2026-03-13 23:22:37,dataset/dataset_f1000.csv,3L_Medium,3 Layers [128-128-128],200,43.0773,178.4796,33923,7.12
+2026-03-13 23:22:43,dataset/dataset_f1000.csv,3L_Large,3 Layers [256-256-256],120,45.914,178.1317,133379,5.9
+2026-03-13 23:22:51,dataset/dataset_f1000.csv,3L_Mixed,3 Layers [64-128-256],198,43.8954,178.8264,42371,7.69
+2026-03-13 23:22:57,dataset/dataset_f1000.csv,3L_Ref_Baseline,3 Layers [256-256-256] (NoDrop),139,44.1145,178.8274,133379,5.6
+2026-03-13 23:23:26,dataset/dataset_f5000.csv,2L_Small,2 Layers [64-64],200,40.8951,178.2546,4611,23.59
+2026-03-13 23:23:53,dataset/dataset_f5000.csv,2L_Medium,2 Layers [128-128],200,40.7474,179.2495,17411,26.38
+2026-03-13 23:24:27,dataset/dataset_f5000.csv,2L_Large,2 Layers [256-256],196,40.0398,179.7682,67587,34.55
+2026-03-13 23:24:52,dataset/dataset_f5000.csv,2L_Mixed,2 Layers [64-128],200,40.6664,179.823,8963,24.76
+2026-03-13 23:25:20,dataset/dataset_f5000.csv,2L_Ref_Baseline,2 Layers [256-256] (NoDrop),200,38.7089,179.9786,67587,27.8
+2026-03-13 23:25:47,dataset/dataset_f5000.csv,3L_Small,3 Layers [64-64-64],200,40.4417,179.7673,8771,27.66
+2026-03-13 23:26:22,dataset/dataset_f5000.csv,3L_Medium,3 Layers [128-128-128],200,39.9849,179.9037,33923,34.7
+2026-03-13 23:27:12,dataset/dataset_f5000.csv,3L_Large,3 Layers [256-256-256],200,40.242,179.9801,133379,49.8
+2026-03-13 23:27:45,dataset/dataset_f5000.csv,3L_Mixed,3 Layers [64-128-256],179,40.7744,179.7801,42371,33.22
+2026-03-13 23:28:25,dataset/dataset_f5000.csv,3L_Ref_Baseline,3 Layers [256-256-256] (NoDrop),200,38.1777,179.7061,133379,39.47
+2026-03-13 23:29:38,dataset/dataset_f10000.csv,2L_Small,2 Layers [64-64],200,39.3646,179.9918,4611,33.86
+2026-03-13 23:30:16,dataset/dataset_f10000.csv,2L_Medium,2 Layers [128-128],200,38.8609,179.8615,17411,38.46
+2026-03-13 23:31:09,dataset/dataset_f10000.csv,2L_Large,2 Layers [256-256],200,38.4892,179.8078,67587,52.15
+2026-03-13 23:31:45,dataset/dataset_f10000.csv,2L_Mixed,2 Layers [64-128],200,37.6614,179.8962,8963,36.66
+2026-03-13 23:32:28,dataset/dataset_f10000.csv,2L_Ref_Baseline,2 Layers [256-256] (NoDrop),200,36.8481,179.6774,67587,42.49
+2026-03-13 23:33:10,dataset/dataset_f10000.csv,3L_Small,3 Layers [64-64-64],200,37.4514,179.2824,8771,42.05
+2026-03-13 23:34:03,dataset/dataset_f10000.csv,3L_Medium,3 Layers [128-128-128],200,37.7695,179.6593,33923,52.6
+2026-03-13 23:35:13,dataset/dataset_f10000.csv,3L_Large,3 Layers [256-256-256],186,38.112,179.7865,133379,70.36
+2026-03-13 23:36:09,dataset/dataset_f10000.csv,3L_Mixed,3 Layers [64-128-256],200,38.2173,179.8772,42371,56.3
+2026-03-13 23:36:57,dataset/dataset_f10000.csv,3L_Ref_Baseline,3 Layers [256-256-256] (NoDrop),161,37.9353,179.7571,133379,47.56
