@@ -78,7 +78,7 @@ if os.path.exists(err_dh_file) and os.path.exists(err_jac_file) and os.path.exis
     ax1.plot(err_dh, label='DH Analitik', color='red', alpha=0.8)
     ax1.plot(err_jac, label='Jacobian Murni', color='blue', alpha=0.8)
     ax1.plot(err_hybrid, label='Hybrid MLP', color='green', linewidth=2)
-    ax1.set_title('Perbandingan Tracking Error\n(Jalur Lengkung)')
+    ax1.set_title('Perbandingan Tracking Error\n')
     ax1.set_xlabel('Langkah Simulasi')
     ax1.set_ylabel('Error Posisi (m)')
     ax1.legend()

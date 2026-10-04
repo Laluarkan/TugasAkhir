@@ -16,7 +16,7 @@ from datetime import datetime
 # ======================================================================
 # 0. KONFIGURASI UMUM
 # ======================================================================
-DATASET_NAME = "dataset/dataset_s10000.csv"  # Gunakan dataset terbaik
+DATASET_NAME = "dataset/dataset_s1000.csv" 
 DATASET_PATH = f"./{DATASET_NAME}"
 LOG_FILENAME = "result/history_training_log_6.csv"
 
@@ -107,7 +107,7 @@ print(f"✅ Data siap. LR={LEARNING_RATE}, Patience={PATIENCE}...\n")
 class Model_2L_Ref(nn.Module):
     def __init__(self):
         super(Model_2L_Ref, self).__init__()
-        # Tanpa Dropout sama sekali (Sebagai baseline pembanding 2 layer)
+        # Tanpa Dropout
         self.net = nn.Sequential(
             nn.Linear(3, 256), nn.ReLU(),
             nn.Linear(256, 256), nn.ReLU(),
@@ -270,7 +270,7 @@ def train_experiment(model, model_name, structure_desc):
             break
 
     duration = time.time() - start_time
-    save_path = f"model/ik_model_{model_name}.pth"
+    save_path = f"model/model/ik_model_{model_name}.pth"
     torch.save(best_model_wts, save_path)
     
     model.load_state_dict(best_model_wts)

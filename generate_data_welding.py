@@ -65,7 +65,7 @@ def main():
     # ==========================================
     # Bentuk S di area yang sedikit lebih jauh
     path_curve = generate_s_curve(
-        start_x=0.10,          # Mulai X
+        start_x=0.15,          # Mulai X
         end_x=0.45,            # Akhir X (Maju ke depan)
         avg_y=0.0,             # Tengah-tengah Y (di center)
         amplitude=0.1,         # Lebar gelombang S (10 cm kiri-kanan)
