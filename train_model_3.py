@@ -16,7 +16,7 @@ from datetime import datetime
 # ======================================================================
 # 0. KONFIGURASI UMUM
 # ======================================================================
-DATASET_NAME = "dataset/dataset_f10000.csv"  # Gunakan dataset terbaik
+DATASET_NAME = "dataset/dataset_s10000.csv"  
 DATASET_PATH = f"./{DATASET_NAME}"
 LOG_FILENAME = "result/history_training_log_3deg.csv"
 

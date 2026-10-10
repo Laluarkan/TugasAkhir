@@ -15,8 +15,6 @@ def generate_fixed_targets():
     print(f"Generating {N_SAMPLES} random targets...")
     
     for _ in range(N_SAMPLES):
-        # Generate random spherical coords converted to cartesian
-        # Agar target tersebar di ruang yang masuk akal
         theta = np.random.uniform(-np.pi, np.pi)
         r = np.random.uniform(0.2, R_MAX)
         

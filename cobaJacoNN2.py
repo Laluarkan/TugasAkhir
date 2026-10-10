@@ -1,47 +1,35 @@
 import numpy as np
-import sys, os, time
-import math
+import sys, os, time, math
 import matplotlib.pyplot as plt
 from mpl_toolkits.mplot3d import Axes3D
 import torch
 import torch.nn as nn
 import joblib
 
-# Tambahkan path ke API CoppeliaSim
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'api')))
 import sim
 
-print('Program HYBRID IK Continuous/PTP Path (Smart Failsafe) Started')
-
-# =========================================
-# 1. KONFIGURASI FILE & MODEL
-# =========================================
+TARGET_FILES = [
+    "target/targets_lengkung.npy",
+    "target/targets_lurus.npy"
+]
 MODEL_PATH = "model/ik_model_2L_Ref_Baseline.pth" 
 SCALER_PATH = "model/scaler_MLP_Global.pkl"
 
-TARGET_FILENAME = "target/targets.npy" # Sesuaikan
-USE_QUINTIC_GENERATOR = False 
-NUM_POINTS = 100
-
-# =========================================
-# 2. PARAMETER ROBOT (DH)
-# ==========================================
 D1 = 0.35
 A2 = 0.28
 D2 = 0.08
 A3 = 0.28
 D3 = 0.04
 D_TIP = 0.03
+LATERAL_OFFSET = 0.15  
+HOME_POS = [0.4779, 0.150, 0.5479]
 
-# Parameter Jacobian Refinement
-MAX_ITER_JACOBIAN = 50  
-TOLERANCE = 1e-4        
-DAMPING = 0.1          
-LEARNING_RATE = 1.0
+MAX_ITER = 50        
+TOLERANCE = 1e-4      
+DAMPING = 0.1         
+LEARNING_RATE = 1.0   
 
-# =========================================
-# 3. DEFINISI MODEL (SESUAI Model_Ref_TFStyle)
-# =========================================
 class IK_Model_Class(nn.Module):
     def __init__(self):
         super(IK_Model_Class, self).__init__()
@@ -50,11 +38,42 @@ class IK_Model_Class(nn.Module):
             nn.Linear(256, 256), nn.ReLU(),
             nn.Linear(256, 6) 
         )
-    def forward(self, x): return self.net(x)
+    def forward(self, x): 
+        return self.net(x)
 
-# =========================================
-# 4. FUNGSI MATEMATIKA (FK & JACOBIAN)
-# =========================================
+def solve_ik_analytic(x, y, z):
+    try:
+        r_ground = math.sqrt(x**2 + y**2)
+        if r_ground < LATERAL_OFFSET: return None
+        
+        angle_to_target = math.atan2(y, x)
+        angle_correction = math.asin(LATERAL_OFFSET / r_ground)
+        theta1 = angle_to_target - angle_correction
+        
+        r_reach = math.sqrt(r_ground**2 - LATERAL_OFFSET**2)
+        X_planar = r_reach
+        Y_planar = D1 - z   
+        
+        D_sq = X_planar**2 + Y_planar**2
+        D = math.sqrt(D_sq)
+        
+        if D > (A2 + A3): return None
+        
+        cos_q2 = (D_sq - A2**2 - A3**2) / (2 * A2 * A3)
+        cos_q2 = np.clip(cos_q2, -1.0, 1.0)
+        q2 = math.acos(cos_q2)  
+        
+        k1 = A2 + A3 * math.cos(q2)
+        k2 = A3 * math.sin(q2)
+        q1 = math.atan2(Y_planar, X_planar) - math.atan2(k2, k1)
+        
+        theta2_final = q1 + (math.pi / 4.0)
+        theta3_final = q2 - (math.pi / 4.0)
+        
+        return [theta1, theta2_final, theta3_final]
+    except Exception:
+        return None
+
 def dh_matrix(a, alpha, d, theta):
     ca, sa = np.cos(alpha), np.sin(alpha)
     ct, st = np.cos(theta), np.sin(theta)
@@ -71,7 +90,6 @@ def forward_kinematics(thetas):
     T12 = dh_matrix(A2, 0, D2, th2 - np.pi/4) 
     T23 = dh_matrix(A3, 0, D3, th3 + np.pi/4) 
     T3_tip = dh_matrix(0, 0, D_TIP, 0)
-
     T02 = T01 @ T12
     T03 = T02 @ T23
     T_final = T03 @ T3_tip
@@ -91,13 +109,28 @@ def calculate_jacobian(transforms):
     J3 = np.cross(z2, o_tip - o2)
     return np.column_stack((J1, J2, J3))
 
-# =========================================
-# 5. SOLVER HYBRID CERDAS (DENGAN FAILSAFE)
-# =========================================
-def solve_hybrid_ik(target_pos, model, scaler, use_nn=False, initial_guess=None):
-    if initial_guess is None:
-        initial_guess = [0.0, 0.0, 0.0]
+def solve_ik_jacobian(target_pos, initial_theta):
+    theta = np.array(initial_theta, dtype=float)
+    for i in range(MAX_ITER):
+        current_pos, transforms = forward_kinematics(theta)
+        error = target_pos - current_pos
+        err_norm = np.linalg.norm(error)
+        
+        if err_norm < TOLERANCE:
+            return theta, True, i+1
+            
+        J = calculate_jacobian(transforms)
+        lambda_sq = DAMPING**2
+        JJT = J @ J.T
+        inv_term = np.linalg.inv(JJT + lambda_sq * np.eye(3))
+        d_theta = J.T @ inv_term @ error
+        
+        theta += LEARNING_RATE * d_theta
+        theta = (theta + np.pi) % (2 * np.pi) - np.pi
+        
+    return theta, False, MAX_ITER
 
+def solve_hybrid_ik(target_pos, model, scaler, use_nn, initial_guess):
     if use_nn:
         target_in = np.array([target_pos])
         input_scaled = scaler.transform(target_in)
@@ -111,22 +144,17 @@ def solve_hybrid_ik(target_pos, model, scaler, use_nn=False, initial_guess=None)
         th3 = np.arctan2(nn_output[4], nn_output[5]) 
         theta_nn = np.array([th1, th2, th3], dtype=float)
         
-        # --- JARING PENGAMAN (ANTI-HALUSINASI) ---
-        # Cek secara matematis seberapa akurat tebakan NN ini
         pos_nn, _ = forward_kinematics(theta_nn)
         err_nn = np.linalg.norm(target_pos - pos_nn)
         
         if err_nn > 0.3: 
-            # Jika tebakan NN ngawur > 30 cm, fallback ke posisi sebelumnya/netral
-            print(f"   [!] Safety Net Aktif: NN Halusinasi (Err: {err_nn:.2f}m). Fallback ke Jacobian Murni.")
             theta = np.array(initial_guess, dtype=float)
         else:
             theta = theta_nn
     else:
         theta = np.array(initial_guess, dtype=float)
-
-    # Refinement Jacobian
-    for i in range(MAX_ITER_JACOBIAN):
+        
+    for i in range(MAX_ITER):
         current_pos, transforms = forward_kinematics(theta)
         error = target_pos - current_pos
         err_norm = np.linalg.norm(error)
@@ -143,233 +171,273 @@ def solve_hybrid_ik(target_pos, model, scaler, use_nn=False, initial_guess=None)
         theta += LEARNING_RATE * d_theta 
         theta = (theta + np.pi) % (2 * np.pi) - np.pi 
         
-    return theta, False, MAX_ITER_JACOBIAN
+    return theta, False, MAX_ITER
 
-# =========================================
-# 6. QUINTIC GENERATOR (HELPER)
-# =========================================
-def quintic_scaling(t, t_total):
-    tau = t / t_total
-    return 10 * (tau**3) - 15 * (tau**4) + 6 * (tau**5)
+def return_to_home(clientID, joint_h):
+    print("Returning to Home Position...")
+    home_joints = solve_ik_analytic(HOME_POS[0], HOME_POS[1], HOME_POS[2])
+    if home_joints is None: 
+        home_joints = [0.0, 0.0, 0.0]
+    sim.simxPauseCommunication(clientID, True)
+    for i in range(3): 
+        sim.simxSetJointTargetPosition(clientID, joint_h[i], home_joints[i], sim.simx_opmode_oneshot)
+    sim.simxPauseCommunication(clientID, False)
+    for _ in range(50): 
+        sim.simxSynchronousTrigger(clientID)
 
-def generate_quintic_path(start_pos, end_pos, num_points):
-    path = []
-    start_pos = np.array(start_pos)
-    end_pos = np.array(end_pos)
-    for i in range(num_points):
-        s = quintic_scaling(i, num_points - 1)
-        current_pos = start_pos + (end_pos - start_pos) * s
-        path.append(current_pos.tolist())
-    return path
+def execute_trajectory(trajectory, valid_targets, method_name, clientID, joint_h, tip_h):
+    print(f"Moving robot using {method_name}...")
+    sim.simxSetIntegerSignal(clientID, "PlotSignal", 0, sim.simx_opmode_oneshot)
+    
+    sim.simxPauseCommunication(clientID, True)
+    for i in range(3): 
+        sim.simxSetJointTargetPosition(clientID, joint_h[i], trajectory[0][i], sim.simx_opmode_oneshot)
+    sim.simxPauseCommunication(clientID, False)
+    for _ in range(50): 
+        sim.simxSynchronousTrigger(clientID)
+    
+    x_act, y_act, z_act, errors = [], [], [], []
+    for i, joint_cfg in enumerate(trajectory):
+        sim.simxPauseCommunication(clientID, True)
+        for j in range(3): 
+            sim.simxSetJointTargetPosition(clientID, joint_h[j], joint_cfg[j], sim.simx_opmode_oneshot)
+        sim.simxSetIntegerSignal(clientID, "PlotSignal", 1, sim.simx_opmode_oneshot)
+        sim.simxPauseCommunication(clientID, False)
+        
+        sim.simxSynchronousTrigger(clientID)
+        _, pos = sim.simxGetObjectPosition(clientID, tip_h, -1, sim.simx_opmode_blocking)
+        err = np.linalg.norm(np.array(pos) - np.array(valid_targets[i]))
+        x_act.append(pos[0])
+        y_act.append(pos[1])
+        z_act.append(pos[2])
+        errors.append(err)
+        
+    sim.simxSetIntegerSignal(clientID, "PlotSignal", 0, sim.simx_opmode_oneshot)
+    return x_act, y_act, z_act, errors
 
-# =========================================
-# 7. MAIN PROGRAM
-# =========================================
 def main():
-    print("🧠 Memuat Model AI & Scaler...")
+    print("Loading Neural Network Model & Scaler...")
     if not os.path.exists(MODEL_PATH) or not os.path.exists(SCALER_PATH):
-        print(f"❌ Error: File tidak ditemukan! Cek {MODEL_PATH} dan {SCALER_PATH}"); sys.exit()
+        print("Model or Scaler file not found. Ensure paths are correct.")
+        sys.exit()
         
     model = IK_Model_Class()
     try:
         model.load_state_dict(torch.load(MODEL_PATH))
-    except RuntimeError as e:
-        print("\n❌ Error Struktur Model!"); sys.exit()
-
+    except RuntimeError:
+        print("Model structure mismatch.")
+        sys.exit()
     model.eval()
     scaler = joblib.load(SCALER_PATH)
-    print("✅ Model AI & Scaler Siap.")
-
+    
     sim.simxFinish(-1)
     clientID = sim.simxStart('127.0.0.1', 19999, True, True, 5000, 5)
+    
     if clientID == -1:
-        print("❌ Gagal connect ke CoppeliaSim"); sys.exit()
-    print("✅ Terhubung ke CoppeliaSim")
+        print("Failed to connect to CoppeliaSim")
+        sys.exit()
+    print("Connected to CoppeliaSim")
+    
     sim.simxSynchronous(clientID, True)
-
     _, tip_h = sim.simxGetObjectHandle(clientID, 'tip', sim.simx_opmode_blocking)
     joint_names = ['joint1', 'joint2', 'joint3']
     joint_h = [sim.simxGetObjectHandle(clientID, n, sim.simx_opmode_blocking)[1] for n in joint_names]
+    
     sim.simxStartSimulation(clientID, sim.simx_opmode_blocking)
-
-    targets = []
-    if USE_QUINTIC_GENERATOR:
-        print("⚠️ Mode: Generate Quintic Path")
-        p_start = [0.3, -0.2, 0.2]
-        p_end   = [0.3,  0.2, 0.4] 
-        targets = generate_quintic_path(p_start, p_end, NUM_POINTS)
-    else:
-        print(f"📂 Memuat file: {TARGET_FILENAME}")
-        if os.path.exists(TARGET_FILENAME):
-            loaded_data = np.load(TARGET_FILENAME)
-            targets = loaded_data.tolist()
-            print(f"✅ Berhasil memuat {len(targets)} titik target.")
-        else:
-            print(f"❌ File {TARGET_FILENAME} tidak ditemukan!"); sys.exit()
-
-    if not targets: print("❌ Error: List target kosong!"); sys.exit()
-
-    # --- AUTO DETECT MODE ---
-    is_continuous = False
-    if len(targets) > 1:
-        dist_step = np.linalg.norm(np.array(targets[0]) - np.array(targets[1]))
-        if dist_step < 0.05: 
-            is_continuous = True
+    return_to_home(clientID, joint_h)
+    
+    summary_results = []
+    
+    for target_idx, TARGET_FILENAME in enumerate(TARGET_FILES):
+        print(f"\n{'='*60}")
+        print(f"STARTING PATH EXECUTION [{target_idx+1}/{len(TARGET_FILES)}]: {TARGET_FILENAME}")
+        print(f"{'='*60}")
+        
+        if not os.path.exists(TARGET_FILENAME):
+            print(f"File {TARGET_FILENAME} not found. Skipping.")
+            continue
             
-    if is_continuous:
-        print("🛣️ Terdeteksi Mode: CONTINUOUS PATH (Jalur Mulus, titik rapat)")
-    else:
-        print("🎯 Terdeteksi Mode: POINT-TO-POINT (Target Acak, menunggu di tiap titik)")
-
-    print("\n⚙️ Menghitung IK (Hybrid Cerdas)...")
-    trajectory_joints = []  
-    valid_targets = []      
-    
-    t_calc_start = time.perf_counter()
-    total_iterations = 0
-    last_solution = [0.0, 0.0, 0.0]
-    
-    for idx, target in enumerate(targets):
-        if idx == 0 or not is_continuous:
-            sol, converged, iters = solve_hybrid_ik(target, model, scaler, use_nn=True, initial_guess=last_solution)
-        else:
-            sol, converged, iters = solve_hybrid_ik(target, model, scaler, use_nn=False, initial_guess=last_solution)
+        targets = np.load(TARGET_FILENAME).tolist()
+        if not targets: continue
             
-        trajectory_joints.append(sol)
-        valid_targets.append(target)
-        total_iterations += iters
-        last_solution = sol
-
-    t_calc_end = time.perf_counter()
-    
-    num_valid = len(trajectory_joints)
-    if num_valid == 0: print("❌ Gagal Total"); return
-
-    total_calc_time = (t_calc_end - t_calc_start) * 1000 
-    avg_time_per_target = total_calc_time / num_valid
-    avg_iter = total_iterations / num_valid
-
-    print(f"\n✅ {num_valid} titik diproses.")
-    print(f"⏱️  Total Waktu Komputasi : {total_calc_time:.4f} ms")
-    print(f"⚡ Rata-rata per Target    : {avg_time_per_target:.4f} ms")
-    print(f"🔄 Rata-rata Iterasi Jac   : {avg_iter:.1f} iterasi/target")
-
-    # --- 3. INITIALIZATION ---
-    print("\n🚀 Setup posisi awal (Bergerak menuju titik Start)...")
-    start_joint = trajectory_joints[0]
-    
-    sim.simxPauseCommunication(clientID, True)
-    for i in range(3):
-        sim.simxSetJointTargetPosition(clientID, joint_h[i], start_joint[i], sim.simx_opmode_oneshot)
-    sim.simxPauseCommunication(clientID, False)
-    
-    for _ in range(100): 
-        sim.simxSynchronousTrigger(clientID)
+        is_continuous = False
+        if len(targets) > 1:
+            dist_step = np.linalg.norm(np.array(targets[0]) - np.array(targets[1]))
+            if dist_step < 0.05:
+                is_continuous = True
+                
+        base_name = os.path.basename(TARGET_FILENAME).replace('.npy', '')
+        path_label = "Curved Path" if "lengkung" in base_name.lower() else "Straight Path"
         
-    print("✅ Robot siap dan stabil di titik awal. Memulai perekaman data...")
-    print("-" * 60)
-
-    path_actual_x, path_actual_y, path_actual_z = [], [], []
-    stat_errors = []
-    t_exec_start = time.time()
-
-    for i, joint_cfg in enumerate(trajectory_joints):
-        sim.simxPauseCommunication(clientID, True)
-        sim.simxSetJointTargetPosition(clientID, joint_h[0], joint_cfg[0], sim.simx_opmode_oneshot)
-        sim.simxSetJointTargetPosition(clientID, joint_h[1], joint_cfg[1], sim.simx_opmode_oneshot)
-        sim.simxSetJointTargetPosition(clientID, joint_h[2], joint_cfg[2], sim.simx_opmode_oneshot)
-        sim.simxSetIntegerSignal(clientID, "PlotSignal", 1, sim.simx_opmode_oneshot)
-        sim.simxPauseCommunication(clientID, False)
+        traj_ana, traj_jac, traj_hyb = [], [], []
+        valid_targets_ana, valid_targets_jac, valid_targets_hyb = [], [], []
         
-        target_now = valid_targets[i]
-
-        if is_continuous:
-            sim.simxSynchronousTrigger(clientID)
-            _, pos = sim.simxGetObjectPosition(clientID, tip_h, -1, sim.simx_opmode_blocking)
-        else:
-            for _ in range(50):
-                sim.simxSynchronousTrigger(clientID)
-            _, pos = sim.simxGetObjectPosition(clientID, tip_h, -1, sim.simx_opmode_blocking)
-
-        err = np.linalg.norm(np.array(pos) - np.array(target_now))
+        t_start = time.perf_counter() 
+        for target in targets:
+            sol = solve_ik_analytic(target[0], target[1], target[2])
+            if sol is not None:
+                traj_ana.append(sol)
+                valid_targets_ana.append(target)
+        time_ana = ((time.perf_counter() - t_start) * 1000) / len(traj_ana) if traj_ana else 0
+        iter_ana = 1.0 
         
-        path_actual_x.append(pos[0])
-        path_actual_y.append(pos[1])
-        path_actual_z.append(pos[2])
-        stat_errors.append(err)
+        last_theta = [0.0, 0.0, 0.0] 
+        total_iter_jac = 0
+        t_start = time.perf_counter()
+        for target in targets:
+            sol, _, iters = solve_ik_jacobian(target, last_theta)
+            traj_jac.append(sol)
+            valid_targets_jac.append(target)
+            total_iter_jac += iters
+            last_theta = sol
+        time_jac = ((time.perf_counter() - t_start) * 1000) / len(traj_jac) if traj_jac else 0
+        iter_jac = total_iter_jac / len(traj_jac) if traj_jac else 0
         
-        if i % (20 if is_continuous else 2) == 0 or i == num_valid-1:
-            print(f"Step {i:<3} | Err: {err:.6f} m")
-
-    total_exec_time = time.time() - t_exec_start
-    print("-" * 60)
-    
-    mae = np.mean(stat_errors)
-    max_err = np.max(stat_errors)
-    std_dev = np.std(stat_errors)
-    rmse = np.sqrt(np.mean(np.square(stat_errors))) 
-    
-    print(f"🏁 HASIL AKHIR (HYBRID):")
-    print(f"   ► Durasi Gerakan    : {total_exec_time:.2f} detik")
-    print(f"   ► Rata-rata Error   : {mae:.6f} m")
-    print(f"   ► RMSE (Tracking)   : {rmse:.6f} m")
-    print(f"   ► Max Error         : {max_err:.6f} m")
-    print(f"   ► Standar Deviasi   : {std_dev:.6f} m")
-    
-    sim.simxSetIntegerSignal(clientID, "PlotSignal", 0, sim.simx_opmode_oneshot)
+        last_theta = [0.0, 0.0, 0.0] 
+        total_iter_hyb = 0
+        t_start = time.perf_counter()
+        for idx, target in enumerate(targets):
+            use_nn = (idx == 0 or not is_continuous)
+            sol, _, iters = solve_hybrid_ik(target, model, scaler, use_nn, last_theta)
+            traj_hyb.append(sol)
+            valid_targets_hyb.append(target)
+            total_iter_hyb += iters
+            last_theta = sol
+        time_hyb = ((time.perf_counter() - t_start) * 1000) / len(traj_hyb) if traj_hyb else 0
+        iter_hyb = total_iter_hyb / len(traj_hyb) if traj_hyb else 0
+        
+        path_x_ana, path_y_ana, path_z_ana, err_ana = [], [], [], []
+        path_x_jac, path_y_jac, path_z_jac, err_jac = [], [], [], []
+        path_x_hyb, path_y_hyb, path_z_hyb, err_hyb = [], [], [], []
+        
+        if traj_ana:
+            path_x_ana, path_y_ana, path_z_ana, err_ana = execute_trajectory(traj_ana, valid_targets_ana, "Analytic DH", clientID, joint_h, tip_h)
+            return_to_home(clientID, joint_h)
+            
+        if traj_jac:
+            path_x_jac, path_y_jac, path_z_jac, err_jac = execute_trajectory(traj_jac, valid_targets_jac, "Jacobian DLS", clientID, joint_h, tip_h)
+            return_to_home(clientID, joint_h)
+            
+        if traj_hyb:
+            path_x_hyb, path_y_hyb, path_z_hyb, err_hyb = execute_trajectory(traj_hyb, valid_targets_hyb, "Hybrid (Jacobian + NN)", clientID, joint_h, tip_h)
+            return_to_home(clientID, joint_h)
+            
+        mae_ana = np.mean(err_ana) if err_ana else 0
+        mae_jac = np.mean(err_jac) if err_jac else 0
+        mae_hyb = np.mean(err_hyb) if err_hyb else 0
+        
+        rmse_ana = np.sqrt(np.mean(np.square(err_ana))) if err_ana else 0
+        rmse_jac = np.sqrt(np.mean(np.square(err_jac))) if err_jac else 0
+        rmse_hyb = np.sqrt(np.mean(np.square(err_hyb))) if err_hyb else 0
+        
+        summary_results.append({
+            "path": path_label,
+            "mae_ana": mae_ana, "rmse_ana": rmse_ana, "time_ana": time_ana, "iter_ana": iter_ana,
+            "mae_jac": mae_jac, "rmse_jac": rmse_jac, "time_jac": time_jac, "iter_jac": iter_jac,
+            "mae_hyb": mae_hyb, "rmse_hyb": rmse_hyb, "time_hyb": time_hyb, "iter_hyb": iter_hyb
+        })
+        
+        target_points = np.array(valid_targets_ana)
+        
+        fig_3d = plt.figure(figsize=(10, 8))
+        fig_3d.canvas.manager.set_window_title(f'3D Path: {path_label}')
+        ax_3d = fig_3d.add_subplot(111, projection='3d')
+        
+        ax_3d.scatter(0, 0, 0, c='black', marker='^', s=150, label='Base Robot')
+        
+        ax_3d.plot(target_points[:,0], target_points[:,1], target_points[:,2], c='red', linestyle='--', linewidth=1.5, label='Target Path (Full)')
+        
+        sampled_idx = np.linspace(0, len(target_points) - 1, min(30, len(target_points)), dtype=int)
+        ax_3d.scatter(target_points[sampled_idx, 0], target_points[sampled_idx, 1], target_points[sampled_idx, 2], c='yellow', edgecolors='orange', s=100, marker='o', label='Sampled 30 Targets', zorder=5)
+        
+        ax_3d.plot(path_x_ana, path_y_ana, path_z_ana, c='blue', linewidth=1.5, alpha=0.7, label='Analytic DH')
+        ax_3d.plot(path_x_jac, path_y_jac, path_z_jac, c='green', linewidth=1.5, alpha=0.7, label='Jacobian DLS')
+        ax_3d.plot(path_x_hyb, path_y_hyb, path_z_hyb, c='orange', linewidth=2.0, alpha=0.9, label='Hybrid (Jac+NN)')
+        
+        if len(target_points) > 0:
+            ax_3d.text(target_points[0, 0], target_points[0, 1], target_points[0, 2] + 0.02, "Start", color='black', fontweight='bold', ha='center')
+            ax_3d.text(target_points[-1, 0], target_points[-1, 1], target_points[-1, 2] + 0.02, "End", color='black', fontweight='bold', ha='center')
+            
+        ax_3d.set_xlabel('X (m)'); ax_3d.set_ylabel('Y (m)'); ax_3d.set_zlabel('Z (m)')
+        ax_3d.set_title(f'3D Path Tracking Comparison - {path_label}')
+        ax_3d.set_xlim([-0.1, 0.6]); ax_3d.set_ylim([-0.3, 0.3]); ax_3d.set_zlim([0, 0.6])
+        ax_3d.legend()
+        fig_3d.tight_layout()
+        
+        fig_err = plt.figure(figsize=(10, 5))
+        fig_err.canvas.manager.set_window_title(f'Error: {path_label}')
+        ax_err = fig_err.add_subplot(111)
+        ax_err.plot(err_ana, color='blue', alpha=0.7, label=f'Analytic DH (MAE: {mae_ana:.4f} m)')
+        ax_err.plot(err_jac, color='green', alpha=0.7, label=f'Jacobian DLS (MAE: {mae_jac:.4f} m)')
+        ax_err.plot(err_hyb, color='orange', alpha=0.9, label=f'Hybrid Jac+NN (MAE: {mae_hyb:.4f} m)')
+        ax_err.set_title(f'Tracking Error per Step - {path_label}')
+        ax_err.set_ylabel('Error (m)')
+        ax_err.set_xlabel('Computation Step')
+        ax_err.grid(True, linestyle=':', alpha=0.7)
+        ax_err.legend()
+        fig_err.tight_layout()
+        
     sim.simxFinish(clientID)
-
-    # =========================================
-    # EKSPOR DATA UNTUK GRAFIK GABUNGAN BAB 4.3
-    # =========================================
-    base_name = os.path.basename(TARGET_FILENAME).replace('.npy', '')
-    np.save(f"error_hybrid_{base_name}.npy", stat_errors)
-    np.save(f"time_hybrid_{base_name}.npy", np.array([avg_time_per_target]))
-    np.save(f"iter_hybrid_{base_name}.npy", np.array([avg_iter]))
-    print(f"💾 Data diekspor: error_hybrid_{base_name}.npy")
-
-    # =========================================
-    # VISUALISASI 
-    # =========================================
-    target_points = np.array(valid_targets)
-    fig = plt.figure(figsize=(14, 7))
     
-    ax1 = fig.add_subplot(1, 2, 1, projection='3d')
-    if is_continuous:
-        ax1.plot(target_points[:,0], target_points[:,1], target_points[:,2], c='red', linestyle='--', linewidth=1, label='Target')
-    else:
-        ax1.scatter(target_points[:,0], target_points[:,1], target_points[:,2], c='red', s=50, label='Random Targets')
-        
-    ax1.plot(path_actual_x, path_actual_y, path_actual_z, c='orange', linewidth=2, marker='o' if not is_continuous else None, label='Actual Hybrid Path')
-    ax1.set_title(f'Tracking Path (Hybrid)\nMAE: {mae:.4f} m | RMSE: {rmse:.4f} m')
-    ax1.set_xlabel('X'); ax1.set_ylabel('Y'); ax1.set_zlabel('Z')
+    paths = [r['path'] for r in summary_results]
+    x = np.arange(len(paths))
+    width = 0.25
     
-    ax1.set_xlim([0.0, 0.6])
-    ax1.set_ylim([-0.3, 0.3])
-    ax1.set_zlim([0, 0.6])
-    ax1.legend()
-    
-    ax2 = fig.add_subplot(2, 2, 2)
-    ax2.plot(stat_errors, color='orange', alpha=0.7, marker='o' if not is_continuous else None)
-    ax2.axhline(mae, c='r', linestyle='--', label=f'MAE: {mae:.4f}')
-    ax2.set_title('Settled Error per Target' if not is_continuous else 'Tracking Error per Step')
-    ax2.set_ylabel('Error (m)')
-    ax2.grid(True, linestyle=':', alpha=0.6)
-    ax2.legend()
+    fig_mae, ax_mae = plt.subplots(figsize=(10, 6))
+    fig_mae.canvas.manager.set_window_title('Overall MAE Comparison')
+    ax_mae.bar(x - width, [r['mae_ana'] for r in summary_results], width, label='Analytic DH', color='blue')
+    ax_mae.bar(x,         [r['mae_jac'] for r in summary_results], width, label='Jacobian DLS', color='green')
+    ax_mae.bar(x + width, [r['mae_hyb'] for r in summary_results], width, label='Hybrid Jac+NN', color='orange')
+    ax_mae.set_ylabel('Mean Absolute Error (m)')
+    ax_mae.set_title('Tracking Accuracy Comparison (MAE)')
+    ax_mae.set_xticks(x); ax_mae.set_xticklabels(paths)
+    ax_mae.legend(); ax_mae.grid(axis='y', linestyle='--', alpha=0.7)
+    for container in ax_mae.containers: ax_mae.bar_label(container, fmt='%.4f', padding=3)
 
-    ax3 = fig.add_subplot(2, 2, 4)
-    labels = ['Avg Hybrid (ms)', 'Sim Step (est. ms)']
-    sim_step_est = 50.0 
-    values = [avg_time_per_target, sim_step_est]
-    
-    bars = ax3.bar(labels, values, color=['darkorange', 'brown'])
-    ax3.set_title('Computational Cost')
-    ax3.set_ylabel('Time (ms)')
-    for bar in bars:
-        height = bar.get_height()
-        ax3.text(bar.get_x() + bar.get_width()/2., height, f'{height:.2f}', ha='center', va='bottom')
+    fig_rmse, ax_rmse = plt.subplots(figsize=(10, 6))
+    fig_rmse.canvas.manager.set_window_title('Overall RMSE Comparison')
+    ax_rmse.bar(x - width, [r['rmse_ana'] for r in summary_results], width, label='Analytic DH', color='blue')
+    ax_rmse.bar(x,         [r['rmse_jac'] for r in summary_results], width, label='Jacobian DLS', color='green')
+    ax_rmse.bar(x + width, [r['rmse_hyb'] for r in summary_results], width, label='Hybrid Jac+NN', color='orange')
+    ax_rmse.set_ylabel('Root Mean Square Error (m)')
+    ax_rmse.set_title('Tracking Accuracy Comparison (RMSE)')
+    ax_rmse.set_xticks(x); ax_rmse.set_xticklabels(paths)
+    ax_rmse.legend(); ax_rmse.grid(axis='y', linestyle='--', alpha=0.7)
+    for container in ax_rmse.containers: ax_rmse.bar_label(container, fmt='%.4f', padding=3)
 
-    plt.tight_layout()
+    fig_time, ax_time = plt.subplots(figsize=(10, 6))
+    fig_time.canvas.manager.set_window_title('Overall Time Comparison')
+    ax_time.bar(x - width, [r['time_ana'] for r in summary_results], width, label='Analytic DH', color='blue')
+    ax_time.bar(x,         [r['time_jac'] for r in summary_results], width, label='Jacobian DLS', color='green')
+    ax_time.bar(x + width, [r['time_hyb'] for r in summary_results], width, label='Hybrid Jac+NN', color='orange')
+    ax_time.set_ylabel('Computation Time (ms)')
+    ax_time.set_title('Computation Time Comparison per Target')
+    ax_time.set_xticks(x); ax_time.set_xticklabels(paths)
+    ax_time.legend(); ax_time.grid(axis='y', linestyle='--', alpha=0.7)
+    for container in ax_time.containers: ax_time.bar_label(container, fmt='%.4f', padding=3)
+
+    fig_iter, ax_iter = plt.subplots(figsize=(10, 6))
+    fig_iter.canvas.manager.set_window_title('Overall Iterations Comparison')
+    ax_iter.bar(x - width, [r['iter_ana'] for r in summary_results], width, label='Analytic DH', color='blue')
+    ax_iter.bar(x,         [r['iter_jac'] for r in summary_results], width, label='Jacobian DLS', color='green')
+    ax_iter.bar(x + width, [r['iter_hyb'] for r in summary_results], width, label='Hybrid Jac+NN', color='orange')
+    ax_iter.set_ylabel('Average Iterations')
+    ax_iter.set_title('Average Iterations per Target')
+    ax_iter.set_xticks(x); ax_iter.set_xticklabels(paths)
+    ax_iter.legend(); ax_iter.grid(axis='y', linestyle='--', alpha=0.7)
+    for container in ax_iter.containers: ax_iter.bar_label(container, fmt='%.1f', padding=3)
+
+    print("\n" + "="*95)
+    print("COMPARISON TABLE: ANALYTIC DH vs JACOBIAN DLS vs HYBRID")
+    print("-" * 95)
+    print(f"| {'Path Scenario':<15} | {'Method':<16} | {'MAE (m)':<10} | {'RMSE (m)':<10} | {'Time (ms)':<10} | {'Iter':<8} |")
+    print("-" * 95)
+    for r in summary_results:
+        print(f"| {r['path']:<15} | {'Analytic DH':<16} | {r['mae_ana']:<10.6f} | {r['rmse_ana']:<10.6f} | {r['time_ana']:<10.4f} | {r['iter_ana']:<8.1f} |")
+        print(f"| {'':<15} | {'Jacobian DLS':<16} | {r['mae_jac']:<10.6f} | {r['rmse_jac']:<10.6f} | {r['time_jac']:<10.4f} | {r['iter_jac']:<8.1f} |")
+        print(f"| {'':<15} | {'Hybrid (Jac+NN)':<16} | {r['mae_hyb']:<10.6f} | {r['rmse_hyb']:<10.6f} | {r['time_hyb']:<10.4f} | {r['iter_hyb']:<8.1f} |")
+        print("-" * 95)
+    print("Displaying all comparison graphs... (Close the graph windows to end the program)")
     plt.show()
 
 if __name__ == "__main__":

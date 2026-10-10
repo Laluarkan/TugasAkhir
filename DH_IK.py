@@ -14,9 +14,9 @@ print('Program IK FIXED Started')
 # 1. TARGET (Gunakan Koordinat Anda yang Valid)
 # ==========================================
 # Target: [0.04417, 0.2563, 0.37797] -> Harusnya menghasilkan [45, -30, 90]
-TARGET_X = 0.2
+TARGET_X = 0.350
 TARGET_Y = 0.2
-TARGET_Z = 0.1
+TARGET_Z = 0.050
 
 # Parameter Fisik
 D1 = 0.35

@@ -22,10 +22,10 @@ joint3_range = np.arange(-45, 316, 21.1)
 # Toleransi pergerakan robot (agar dianggap "sampai" di posisi target)
 TOL_MOVE = math.radians(0.5)
 
-# Toleransi VALIDASI DATASET (Hanya simpan jika error FK < ini)
-VALIDATION_THRESHOLD = 0.0005  # 0.5 mm
+# Toleransi VALIDASI DATASET 
+VALIDATION_THRESHOLD = 0.0005  
 
-# Nama file output CSV
+# file output CSV
 CSV_FILE = "dataset/dataset_f5000.csv"
 
 # ==========================================

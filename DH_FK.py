@@ -14,9 +14,9 @@ print('Program Single Target Started')
 # KONFIGURASI
 # ==========================================
 # --- INPUT SUDUT TARGET (Derajat) DI SINI ---
-TARGET_T1_DEG = 45    # Sudut Joint 1
-TARGET_T2_DEG = -30   # Sudut Joint 2
-TARGET_T3_DEG = 90    # Sudut Joint 3
+TARGET_T1_DEG = 0   # Sudut Joint 1
+TARGET_T2_DEG = 0  # Sudut Joint 2
+TARGET_T3_DEG = 0    # Sudut Joint 3
 
 # Toleransi pergerakan
 TOL_MOVE = math.radians(0.5)
@@ -40,19 +40,26 @@ def dh_matrix(a, alpha, d, theta):
 def calculate_fk(t1, t2, t3):
     # Parameter DH sesuai gambar/kode Anda:
     # T01: rotasi t1, d=0.35
-    T01 = dh_matrix(0, -np.pi/2, 0.35, t1)
+    T01 = dh_matrix(0, -np.pi/2, 0.1589, t1)
     
     # T12: rotasi t2 (offset -45 deg), a=0.28, d=0.08
-    T12 = dh_matrix(0.28, 0, 0.08, t2 - np.pi/4)
+    T12 = dh_matrix(0.24365, 0, 0.11167, t2 + np.pi/2)
     
     # T23: rotasi t3 (offset +45 deg), a=0.28, d=0.04
-    T23 = dh_matrix(0.28, 0, 0.04, t3 + np.pi/4)
+    T23 = dh_matrix(0.21325, 0, 0, t3 + np.pi/2)
+
+    T34 = dh_matrix(0.08422, np.pi/2, 0, t3 + np.pi/2)
+
+
+    T45 = dh_matrix(-0.00068, -np.pi/2, 0.00113, t3)
+
+    T56 = dh_matrix(0, 0, 0.08246, t3)
     
     # Tip: d=0.03
-    T_tip = dh_matrix(0, 0, 0.03, 0)
+    # T_tip = dh_matrix(0, 0, 0.03, 0)
     
     # Total Transformasi
-    T_total = T01 @ T12 @ T23 @ T_tip
+    T_total = T01 @ T12 @ T23 @ T34 @ T45 @ T56 #@ T_tip
     
     x = T_total[0, 3]
     y = T_total[1, 3]
@@ -101,15 +108,18 @@ def main():
     _, j1 = sim.simxGetObjectHandle(clientID, 'joint1', sim.simx_opmode_blocking)
     _, j2 = sim.simxGetObjectHandle(clientID, 'joint2', sim.simx_opmode_blocking)
     _, j3 = sim.simxGetObjectHandle(clientID, 'joint3', sim.simx_opmode_blocking)
+    _, j4 = sim.simxGetObjectHandle(clientID, 'joint4', sim.simx_opmode_blocking)
+    _, j5 = sim.simxGetObjectHandle(clientID, 'joint5', sim.simx_opmode_blocking)
+    _, j6 = sim.simxGetObjectHandle(clientID, 'joint6', sim.simx_opmode_blocking)
     _, tip = sim.simxGetObjectHandle(clientID, 'tip', sim.simx_opmode_blocking)
     
-    joint_handles = [j1, j2, j3]
+    joint_handles = [j1, j2, j3, j4, j5, j6]
 
     # 3. Konversi Input Derajat ke Radian
     t1_rad = math.radians(TARGET_T1_DEG)
     t2_rad = math.radians(TARGET_T2_DEG)
     t3_rad = math.radians(TARGET_T3_DEG)
-    targets = [t1_rad, t2_rad, t3_rad]
+    targets = [t1_rad, t2_rad, t3_rad, t1_rad, t2_rad, t3_rad]
 
     print(f"\nTarget Sudut: [{TARGET_T1_DEG}, {TARGET_T2_DEG}, {TARGET_T3_DEG}] derajat")
 
@@ -117,6 +127,9 @@ def main():
     sim.simxSetJointTargetPosition(clientID, j1, t1_rad, sim.simx_opmode_oneshot)
     sim.simxSetJointTargetPosition(clientID, j2, t2_rad, sim.simx_opmode_oneshot)
     sim.simxSetJointTargetPosition(clientID, j3, t3_rad, sim.simx_opmode_oneshot)
+    sim.simxSetJointTargetPosition(clientID, j4, t1_rad, sim.simx_opmode_oneshot)
+    sim.simxSetJointTargetPosition(clientID, j5, t2_rad, sim.simx_opmode_oneshot)
+    sim.simxSetJointTargetPosition(clientID, j6, t3_rad, sim.simx_opmode_oneshot)
 
     # 5. Tunggu Robot Bergerak
     wait_until_reached(clientID, joint_handles, targets)

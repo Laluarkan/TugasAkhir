@@ -80,3 +80,4 @@ Timestamp,Dataset Used,Model Name,Architecture,Epochs,Avg Error (deg),Max Error 
 2026-03-13 22:53:34,dataset/dataset_f10000.csv,3L_Mixed,3 Layers [64-128-256],200,24.7191,179.888,43142,56.42
 2026-03-13 22:54:21,dataset/dataset_f10000.csv,3L_Ref_Baseline,3 Layers [256-256-256] (NoDrop),157,22.4156,179.4297,134150,46.46
 2026-03-14 02:16:30,dataset/dataset_s10000.csv,2L_Ref_Baseline,2 Layers [256-256] (NoDrop),200,4.7667,179.2932,68358,75.33
+2026-03-26 11:01:37,dataset/dataset_s1000.csv,2L_Ref_Baseline,2 Layers [256-256] (NoDrop),200,7.0251,120.4557,68358,10.41
