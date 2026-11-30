@@ -21,8 +21,8 @@ SCALER_PATH = "model/scaler_MLP_Global.pkl"
 
 # Ganti dengan list target yang ingin dieksekusi berurutan
 TARGET_FILES = [
-    "target/targets_lengkung.npy"
-    # "target/targets_lurus.npy"
+    "target/targets_lengkung.npy",
+    "target/targets_lurus.npy"
 ] 
 USE_QUINTIC_GENERATOR = False 
 NUM_POINTS = 100
@@ -332,6 +332,7 @@ def main():
         # EKSPOR DATA UNTUK GRAFIK GABUNGAN BAB 4.3
         # =========================================
         base_name = os.path.basename(TARGET_FILENAME).replace('.npy', '')
+        np.save(f"pos_hybrid_{base_name}.npy", np.column_stack([path_actual_x, path_actual_y, path_actual_z]))
         np.save(f"error_hybrid_{base_name}.npy", stat_errors)
         np.save(f"time_hybrid_{base_name}.npy", np.array([avg_time_per_target]))
         np.save(f"iter_hybrid_{base_name}.npy", np.array([avg_iter]))

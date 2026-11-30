@@ -227,6 +227,7 @@ def main():
         sim.simxSetIntegerSignal(clientID, "PlotSignal", 0, sim.simx_opmode_oneshot)
 
         base_name = os.path.basename(TARGET_FILENAME).replace('.npy', '')
+        np.save(f"pos_dh_{base_name}.npy", np.column_stack([path_actual_x, path_actual_y, path_actual_z]))
         np.save(f"error_dh_{base_name}.npy", stat_errors)
         np.save(f"time_dh_{base_name}.npy", np.array([avg_time_per_target]))
 

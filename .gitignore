@@ -1,0 +1,10 @@
+# Abaikan semua file selain kode Python
+*
+!*/
+!*.py
+!.gitignore
+
+# Abaikan virtual environment & cache Python
+venv/
+__pycache__/
+*.pyc

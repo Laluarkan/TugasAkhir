@@ -238,6 +238,13 @@ def main():
             sim.simxSynchronousTrigger(clientID)
 
         base_name = os.path.basename(TARGET_FILENAME).replace('.npy', '')
+
+        np.save(f"error_jac_{base_name}.npy", np.array(stat_errors))
+        np.save(f"time_jac_{base_name}.npy", np.array([avg_time_per_target]))
+        np.save(f"iter_jac_{base_name}.npy", np.array([avg_iter]))
+        np.save(f"pos_jac_{base_name}.npy",
+        np.column_stack([path_actual_x, path_actual_y, path_actual_z]))
+
         target_points = np.array(valid_targets)
         
         # Simpan data untuk grafik komparasi nanti
